@@ -8,6 +8,8 @@ A bilingual (English/Arabic) study portal with a dashboard, shared community cha
 2. From this folder, run `node start-server.js`.
 3. Open `http://localhost:8000`.
 
+On Windows, double-click START.bat and open the URL it prints. The older start-server.bat entry point starts the same server.
+
 Without a configured backend, progress is saved in the current browser. Accounts, cross-device sync, group chat, and shared-content management require Supabase.
 
 ## Enable accounts and cross-device sync
@@ -45,3 +47,22 @@ The platform owner is assigned explicitly by the project owner using the account
 ## Deployment notes
 
 Host the static app files on a web host that serves `index.html`, `script.js`, `style.css`, `portal-backend.js`, and `supabase-config.js`. Add the deployed origin to Supabase Auth's allowed site and redirect URLs. Keep the Supabase anon/public key in the browser config; the schema's row-level security policies must remain enabled.
+
+## Script guide
+
+| Script | What it does |
+| --- | --- |
+| [script.js](script.js) | Starts the portal and handles navigation, English/Arabic UI, local storage, exams, profiles, shared content, and notifications. |
+| [study-tools.js](study-tools.js) | Runs the focus timer, tasks, flashcard decks and review prompts, and study summaries. |
+| [portal-backend.js](portal-backend.js) | Connects to Supabase for sign-in, profiles, progress sync, chat, announcements, and shared content. |
+| [supabase-config.js](supabase-config.js) | Supplies the Supabase URL and browser-safe public key. |
+| [sw.js](sw.js) | Caches the app shell for offline use and handles browser push notifications. Bump the cache version when shipping changes to cached files. |
+| [start-server.js](start-server.js) | Runs the local HTTP server on port 8000 and serves the app and example quizzes. |
+| [START.bat](START.bat) | Checks for Node.js and starts the local server from the project directory. |
+| [start-server.bat](start-server.bat) | Calls the main Windows launcher. |
+| [supabase/schema.sql](supabase/schema.sql) | Sets up database tables, functions, permissions, and Storage policies. |
+
+## Repository notes
+
+- The app store ZIP contains the Android, iOS, and Windows packaging artwork. The web app uses the three root icons.
+- The old Vercel Blob upload handler, CSV endpoint, and experimental background sync code were retired. The active portal saves guest progress in the browser and uses Supabase for accounts and shared uploads. Older upload and verification guides describe earlier builds. Use this README and [BACKEND-SETUP.md](BACKEND-SETUP.md) for current setup.

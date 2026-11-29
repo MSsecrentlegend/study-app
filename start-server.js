@@ -1,71 +1,54 @@
 #!/usr/bin/env node
 
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const url = require('url');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const PORT = 8000;
 const HOST = 'localhost';
-
-// Ensure upload directories exist
-const uploadDirs = ['uploads', 'uploads/lectures', 'uploads/files', 'uploads/quizzes'];
-uploadDirs.forEach(dir => {
-    const dirPath = path.join(__dirname, dir);
-    if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
-});
-
+const PORT = 8000;
+const publicFiles = new Set([
+    'index.html', 'style.css', 'script.js', 'study-tools.js', 'portal-backend.js',
+    'video-notes.js', 'supabase-config.js', 'sw.js', 'manifest.json', 'Pic.png', '192.png', '512.png',
+    'sample-quiz.json', 'sample-quiz-js.json'
+]);
 const mimeTypes = {
-    '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-    '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg',
-    '.pdf': 'application/pdf', '.mp4': 'video/mp4'
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json',
+    '.png': 'image/png'
 };
 
-const server = http.createServer((req, res) => {
-    const parsedUrl = url.parse(req.url, true);
-    let filePath = path.join(__dirname, parsedUrl.pathname === '/' ? 'index.html' : parsedUrl.pathname);
-
-    // --- NEW: QUIZ RESULTS API ENDPOINT ---
-    if (req.method === 'POST' && parsedUrl.pathname === '/api/save-results') {
-        let body = '';
-        req.on('data', chunk => { body += chunk.toString(); });
-        req.on('end', () => {
-            try {
-                const data = JSON.parse(body);
-                const csvLine = `${new Date().toLocaleString()}, ${data.username}, ${data.quizTitle}, ${data.score}%\n`;
-                
-                fs.appendFile(path.join(__dirname, 'results.csv'), csvLine, (err) => {
-                    if (err) {
-                        res.writeHead(500);
-                        return res.end('Error writing to file');
-                    }
-                    res.writeHead(200, { 'Content-Type': 'application/json' });
-                    res.end(JSON.stringify({ status: 'success' }));
-                });
-            } catch (e) {
-                res.writeHead(400);
-                res.end('Invalid JSON');
-            }
-        });
+http.createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' });
+        res.end('Method not allowed');
         return;
     }
 
-    // Standard File Serving Logic
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = mimeTypes[ext] || 'application/octet-stream';
+    const pathname = req.url.split('?')[0];
+    const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if (!publicFiles.has(file)) {
+        res.writeHead(404);
+        res.end('File not found');
+        return;
+    }
 
-    fs.readFile(filePath, (err, content) => {
-        if (err) {
-            res.writeHead(404);
-            res.end('File not found');
+    fs.readFile(path.join(__dirname, file), (error, content) => {
+        if (error) {
+            const missing = error.code === 'ENOENT';
+            res.writeHead(missing ? 404 : 500);
+            res.end(missing ? 'File not found' : 'Could not read file');
             return;
         }
-        res.writeHead(200, { 'Content-Type': contentType });
-        res.end(content, 'utf-8');
+        res.writeHead(200, {
+            'Content-Type': file === 'manifest.json'
+                ? 'application/manifest+json'
+                : mimeTypes[path.extname(file)],
+            'Content-Length': content.length
+        });
+        res.end(req.method === 'HEAD' ? undefined : content);
     });
-});
-
-server.listen(PORT, HOST, () => {
-    console.log(`✅ Server running at http://${HOST}:${PORT}/`);
-    console.log(`📊 Results will be saved to: ${path.join(__dirname, 'results.csv')}`);
+}).listen(PORT, HOST, () => {
+    console.log(`Study app running at http://${HOST}:${PORT}/`);
 });

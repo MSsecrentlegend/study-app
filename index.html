@@ -2,8 +2,9 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#7883e8">
+    <meta name="theme-color" content="#103541">
     <meta name="description" content="Luma Study — your calm, connected learning space" data-i18n-content="metaDescription">
     <title>Luma Study</title>
     <link rel="stylesheet" href="style.css">
@@ -139,6 +140,13 @@
                         <div class="exam-intro-card"><div class="exam-intro-header"><div><p class="page-eyebrow" data-i18n="knowledgeCheck">KNOWLEDGE CHECK</p><h2 data-i18n="exams">Exams</h2><p data-i18n="examIntro">Choose an exam and take it one question at a time.</p></div><button id="showExamForm" class="btn btn-primary hidden" type="button" data-i18n="publishExam">Publish exam</button></div><div id="examCatalog" class="exam-catalog"></div></div>
                         <div id="examAdminForm" class="admin-content-form hidden">
                             <div class="form-grid"><label class="form-grid-wide"><span data-i18n="examJson">Exam JSON</span><input id="examJsonInput" type="file" accept=".json,application/json"><textarea id="examJsonText" rows="10" spellcheck="false" data-i18n-placeholder="examJsonPlaceholder"></textarea></label><label><span data-i18n="dueDate">Due date (optional)</span><input id="examDueDateInput" type="datetime-local"></label></div>
+                            <div class="form-grid">
+                                <label><span data-i18n="imageQuestionNumber">Question number</span><input id="examImageQuestion" type="number" min="1" value="1"></label>
+                                <label><span data-i18n="examImage">Question image</span><input id="examImageFile" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
+                                <label class="form-grid-wide"><span data-i18n="essayPrompt">Essay question</span><textarea id="newEssayPrompt" rows="2" maxlength="2000"></textarea></label>
+                                <button id="addEssayQuestion" type="button" class="btn btn-secondary" data-i18n="addEssayQuestion">Add essay question</button>
+                                <button id="attachExamImage" type="button" class="btn btn-secondary" data-i18n="attachExamImage">Attach image to question</button>
+                            </div>
                             <div class="form-actions"><button id="publishExamButton" class="btn btn-primary" type="button" data-i18n="publishExam">Publish exam</button><button id="cancelExamButton" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button><p id="examFormMessage" class="form-message" role="status"></p></div>
                         </div>
                         <div class="exam-history"><div class="panel-heading"><div><p class="page-eyebrow" data-i18n="yourJourney">YOUR JOURNEY</p><h3 data-i18n="pastResults">Previous results</h3></div></div><div id="examResultsList" class="exam-results-list"></div></div>
@@ -189,9 +197,11 @@
                             <div class="quiz-content">
                                 <div class="question-box">
                                     <h3 id="questionText" data-i18n="questionPrompt">Question text here</h3>
+                                    <div id="examQuestionImage"></div>
                                     <div id="optionsContainer" class="options-container"></div>
                                 </div>
 
+                                <p id="examSubmitError" class="form-message" role="status"></p>
                                 <div class="quiz-navigation">
                                     <button id="prevQuestion" class="btn btn-secondary" data-i18n="previous">← Previous</button>
                                     <button id="nextQuestion" class="btn btn-primary" data-i18n="next">Next →</button>
@@ -230,7 +240,7 @@
                     <div class="progress-container">
                         <div class="dashboard-welcome-card">
                             <div><p class="page-eyebrow" data-i18n="welcomeBack">WELCOME BACK</p><h2><span data-i18n="readyForToday">Ready for today?</span> <span class="welcome-sparkle">✦</span></h2><p data-i18n="dashboardIntro">A clear view of your learning, all in one calm space.</p></div>
-                            <button class="btn btn-light" type="button" data-open-tab="exams"><span data-i18n="browseExams">Browse exams</span><span aria-hidden="true">→</span></button>
+                            <button class="btn btn-light" type="button" data-open-tab="videos"><span data-i18n="browseVideos">Browse videos</span><span aria-hidden="true">→</span></button>
                         </div>
                         <article class="dashboard-panel announcement-panel">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="fromTheOwner">FROM THE OWNER</p><h3 data-i18n="announcements">Announcements</h3></div><button id="showAnnouncementForm" class="btn btn-primary hidden" type="button" data-i18n="newAnnouncement">New announcement</button></div>
@@ -273,7 +283,7 @@
                     <div class="files-container">
                         <div class="section-heading"><div><p class="page-eyebrow" data-i18n="resourceLibrary">RESOURCE LIBRARY</p><h2 data-i18n="files">Files</h2><p data-i18n="filesIntro">Browse, preview, and download books and study resources.</p></div><button id="showFileForm" class="btn btn-primary hidden" type="button" data-i18n="addFile">Add file</button></div>
                         <div id="fileAdminForm" class="admin-content-form hidden">
-                            <div class="form-grid"><label><span data-i18n="fileTitle">File title</span><input id="fileTitleInput" type="text" maxlength="160" required></label><label><span data-i18n="subject">Subject</span><select id="fileSubjectInput"></select></label><label class="form-grid-wide"><span data-i18n="chooseFileOptional">Choose a file (optional when editing)</span><input id="sharedFileInput" type="file" accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.gif"></label></div>
+                            <div class="form-grid"><label><span data-i18n="fileTitle">File title</span><input id="fileTitleInput" type="text" maxlength="160" required></label><label><span data-i18n="subject">Subject</span><select id="fileSubjectInput"></select></label><label class="form-grid-wide"><span data-i18n="chooseFileOptional">Choose a file (optional when editing)</span><input id="sharedFileInput" type="file" class="attachment-picker" accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.gif"></label></div>
                             <div class="form-actions"><button id="uploadSharedFile" class="btn btn-primary" type="button" data-i18n="uploadFile">Upload file</button><button id="cancelFileForm" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button><p id="fileFormMessage" class="form-message" role="status"></p></div>
                         </div>
                         <div id="filesContent" class="files-content">
@@ -322,13 +332,19 @@
                             </form>
                             <form id="flashcardForm" class="tool-form">
                                 <label><span data-i18n="chooseDeck">Deck</span><select id="flashcardDeckSelect" required></select></label>
-                                <label><span data-i18n="cardFront">Front</span><textarea id="flashcardFront" rows="2" maxlength="1000" required></textarea></label>
-                                <label><span data-i18n="cardBack">Back</span><textarea id="flashcardBack" rows="2" maxlength="1000" required></textarea></label>
+                                <label><span data-i18n="cardFront">Front</span><textarea id="flashcardFront" rows="2" maxlength="1000"></textarea></label>
+                                <label><span data-i18n="frontImage">Question image</span><input id="flashcardFrontImage" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
+                                <label><span data-i18n="cardBack">Back</span><textarea id="flashcardBack" rows="2" maxlength="1000"></textarea></label>
+                                <label><span data-i18n="backImage">Answer image</span><input id="flashcardBackImage" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
                                 <button class="btn btn-primary" type="submit" data-i18n="addFlashcard">Add flashcard</button>
                             </form>
                             <div class="flashcard-actions"><button id="reviewFlashcards" class="btn btn-secondary" type="button" data-i18n="reviewCards">Review cards</button><span id="flashcardCount" class="form-hint"></span></div>
                             <p id="toolFeedback" class="form-message" role="status" aria-live="polite"></p>
                             <div id="flashcardList" class="flashcard-list"></div>
+                        </article>
+                        <article class="dashboard-panel tool-panel video-notes-library">
+                            <h3 data-i18n="videoNotes">Video notes</h3>
+                            <div id="videoNotesLibrary"></div>
                         </article>
                     </div>
                 </section>
@@ -338,10 +354,42 @@
 
         <div id="videoModal" class="video-modal hidden" role="dialog" aria-modal="true" aria-labelledby="videoModalTitle">
             <div class="video-modal-panel">
-                <button id="closeVideoModal" class="video-modal-close" type="button" aria-label="Close video" data-i18n-aria-label="closeVideo">×</button>
-                <div class="video-player-wrap"><iframe id="videoPlayer" title="YouTube video player" data-i18n-title="youtubePlayer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" referrerpolicy="origin" allowfullscreen></iframe></div>
-                <h2 id="videoModalTitle"></h2>
-                <a id="watchOnYoutube" class="btn btn-secondary" target="_blank" rel="noopener noreferrer" data-i18n="watchOnYoutube">Watch on YouTube</a>
+                <header class="video-modal-header">
+                    <div>
+                        <h2 id="videoModalTitle"></h2>
+                        <a id="watchOnYoutube" class="btn btn-secondary" target="_blank" rel="noopener" data-i18n="watchOnYoutube">Watch on YouTube</a>
+                    </div>
+                    <button id="closeVideoModal" class="video-modal-close" type="button" aria-label="Close video" data-i18n-aria-label="closeVideo">×</button>
+                </header>
+                <p id="videoPlaybackError" class="form-hint hidden" role="status"></p>
+                <section id="videoNoteTimeline" class="video-note-timeline hidden" aria-labelledby="videoNoteTimelineTitle">
+                    <h3 id="videoNoteTimelineTitle" data-i18n="videoNoteTimeline">Note timeline</h3>
+                    <div id="videoNoteMarkers" class="video-note-markers hidden" dir="ltr"></div>
+                    <div id="videoNoteLabels" class="video-note-labels"></div>
+                </section>
+                <div class="video-player-wrap"><template id="videoPlayerTemplate"><iframe id="videoPlayer" title="YouTube video player" data-i18n-title="youtubePlayer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></template></div>
+                <section class="video-notes-panel" aria-labelledby="videoNotesHeading">
+                    <h3 id="videoNotesHeading" data-i18n="videoNotes">Video notes</h3>
+                    <form id="videoNoteForm" class="tool-form">
+                        <label><span data-i18n="videoNoteText">Note</span>
+                            <textarea id="videoNoteText" rows="3" maxlength="3000" dir="auto"></textarea>
+                        </label>
+                        <label><span data-i18n="noteImage">Note image</span><input id="videoNoteImage" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
+                        <label id="removeNoteImageRow" hidden><span data-i18n="removeNoteImage">Remove saved image</span><input id="removeNoteImage" type="checkbox"></label>
+                        <div class="video-note-actions">
+                            <label><span data-i18n="videoNoteTime">Timestamp (optional)</span>
+                                <input id="videoNoteTimestamp" type="text" placeholder="2:35" maxlength="11" dir="ltr">
+                            </label>
+                            <button id="videoNoteCurrentTime" class="btn btn-secondary" type="button" data-i18n="useNoteCurrentTime">Use current time</button>
+                        </div>
+                        <div class="video-note-actions">
+                            <button class="btn btn-primary" type="submit" data-i18n="saveVideoNote">Save note</button>
+                            <button id="cancelVideoNoteEdit" class="btn btn-secondary" type="button" data-i18n="cancel" hidden>Cancel</button>
+                        </div>
+                        <p id="videoNoteFeedback" class="form-message" role="status"></p>
+                    </form>
+                    <div id="currentVideoNotes"></div>
+                </section>
             </div>
         </div>
         <div id="fileViewerModal" class="video-modal hidden" role="dialog" aria-modal="true" aria-labelledby="fileViewerTitle">
@@ -394,8 +442,20 @@
                         <label>
                             <span data-i18n="theme">Theme:</span>
                             <select id="themeSelect">
-                                <option value="light" data-i18n="light">Light</option>
-                                <option value="dark" data-i18n="dark">Dark</option>
+                                <option value="light" data-alternate-theme="dark" data-i18n="themeLavenderDay">Lavender Day</option>
+                                <option value="dark" data-alternate-theme="light" data-color-scheme="dark" data-i18n="themeIndigoNight">Indigo Night</option>
+                                <option value="ocean" data-alternate-theme="ocean-dark" data-i18n="themeOcean">Ocean Light</option>
+                                <option value="ocean-dark" data-alternate-theme="ocean" data-color-scheme="dark" data-i18n="themeOceanDark">Ocean Dark</option>
+                                <option value="midnight" data-alternate-theme="midnight-light" data-color-scheme="dark" data-i18n="midnight">Midnight Dark</option>
+                                <option value="midnight-light" data-alternate-theme="midnight" data-i18n="themeMidnight">Midnight Light</option>
+                                <option value="forest" data-alternate-theme="forest-dark" data-i18n="themeForest">Forest Light</option>
+                                <option value="forest-dark" data-alternate-theme="forest" data-color-scheme="dark" data-i18n="themeForestDark">Forest Dark</option>
+                                <option value="sand" data-alternate-theme="sand-dark" data-i18n="themeSand">Sand Light</option>
+                                <option value="sand-dark" data-alternate-theme="sand" data-color-scheme="dark" data-i18n="themeSandDark">Sand Dark</option>
+                                <option value="sunshine" data-alternate-theme="sunshine-dark" data-i18n="themeSunshine">Sunshine Light</option>
+                                <option value="sunshine-dark" data-alternate-theme="sunshine" data-color-scheme="dark" data-i18n="themeSunshineDark">Sunshine Dark</option>
+                                <option value="bubblegum" data-alternate-theme="bubblegum-dark" data-i18n="themeCherryBlossom">Cherry Blossom Light</option>
+                                <option value="bubblegum-dark" data-alternate-theme="bubblegum" data-color-scheme="dark" data-i18n="themeCherryBlossomDark">Cherry Blossom Dark</option>
                             </select>
                         </label>
                     </div>
@@ -444,6 +504,7 @@
     <script src="supabase-config.js"></script>
     <script src="portal-backend.js"></script>
     <script src="study-tools.js"></script>
+    <script src="video-notes.js"></script>
     <script src="script.js"></script>
 
     <!-- Service Worker Registration for PWA -->

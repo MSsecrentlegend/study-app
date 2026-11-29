@@ -1,96 +1,5 @@
-// ============================================================================
-// SUBJECTS DASHBOARD ANALYTICS - Per-subject analytics for dashboard tab
-// ============================================================================
 const DEFAULT_SUBJECTS = ['Arabic', 'English', 'History'];
 
-class SubjectsDashboardAnalytics {
-    static init(storage, subjectsManager) {
-        this.storage = storage;
-        this.subjectsManager = subjectsManager;
-        this.setupEventListeners();
-        this.renderAnalytics();
-    }
-    static setupEventListeners() {
-        const filter = document.getElementById('subjectsDashboardFilter');
-        if (filter) {
-            filter.addEventListener('change', () => this.renderAnalytics());
-        }
-        // Update dropdown when subjects change
-        if (this.subjectsManager) {
-            this.subjectsManager.onSubjectsChanged = () => {
-                this.populateSubjectDropdown();
-                this.renderAnalytics();
-            };
-        }
-    }
-
-    static populateSubjectDropdown() {
-        const filter = document.getElementById('subjectsDashboardFilter');
-        if (!filter) return;
-        filter.replaceChildren();
-        const allOption = document.createElement('option');
-        allOption.value = 'all';
-        allOption.textContent = PortalUI.text('allSubjects');
-        filter.appendChild(allOption);
-        this.subjectsManager.subjects.forEach(s => {
-            const opt = document.createElement('option');
-            opt.value = s;
-            opt.textContent = PortalUI.subjectName(s);
-            filter.appendChild(opt);
-        });
-    }
-
-    static renderAnalytics() {
-        this.populateSubjectDropdown();
-        const filter = document.getElementById('subjectsDashboardFilter');
-        const selected = filter ? filter.value : 'all';
-        const container = document.getElementById('subjectsAnalytics');
-        if (!container) return;
-        container.innerHTML = '';
-
-        // Gather stats
-        const subjects = this.subjectsManager.subjects;
-        const studySessions = this.storage.get('dailySessions', {});
-        const notes = this.storage.get('notes', []);
-        const quizResults = this.storage.get('quizResults', []);
-
-        let filteredSubjects = subjects;
-        if (selected !== 'all') filteredSubjects = [selected];
-
-        filteredSubjects.forEach(subject => {
-            // Study time
-            let totalMinutes = 0;
-            Object.keys(studySessions).forEach(date => {
-                const session = studySessions[date];
-                if (typeof session === 'object' && session[subject]) {
-                    totalMinutes += session[subject];
-                } else if (subject === DEFAULT_SUBJECTS[0] && typeof session === 'number') {
-                    totalMinutes += session;
-                }
-            });
-            // Notes count
-            const notesCount = notes.filter(n => n.subject === subject).length;
-            // Quiz stats
-            const subjectQuizzes = quizResults.filter(q => q.subject === subject);
-            const quizCount = subjectQuizzes.length;
-            const avgScore = quizCount > 0 ? Math.round(subjectQuizzes.reduce((a, b) => a + (b.score || 0), 0) / quizCount) : 0;
-
-            // Render card
-            const card = document.createElement('div');
-            card.className = 'subject-analytics-card';
-            card.innerHTML = `
-                <h3>${subject}</h3>
-                <ul>
-                    <li><strong>Study Time:</strong> ${totalMinutes} min</li>
-                    <li><strong>Notes:</strong> ${notesCount}</li>
-                    <li><strong>Quizzes Taken:</strong> ${quizCount}</li>
-                    <li><strong>Avg. Quiz Score:</strong> ${avgScore}%</li>
-                </ul>
-            `;
-            container.appendChild(card);
-        });
-    }
-}
 // ============================================================================
 // SUBJECTS MANAGER - Handles subject CRUD and UI
 // ============================================================================
@@ -213,7 +122,7 @@ class StorageManager {
     set(key, data) {
         try {
             localStorage.setItem(this.getStorageKey(key), JSON.stringify(data));
-            window.PortalBackend?.scheduleProgressSync();
+            window.PortalBackend?.scheduleProgressSync(key);
             return true;
         } catch (e) {
             console.error('Storage error:', e);
@@ -261,260 +170,6 @@ class StorageManager {
             .filter(key => !Object.prototype.hasOwnProperty.call(data, key))
             .forEach(key => this.remove(key));
         Object.entries(data).forEach(([key, value]) => this.set(key, value));
-    }
-}
-
-// ============================================================================
-// TIMER MODULE - Pomodoro Timer with customizable intervals
-// ============================================================================
-class PomodoroTimer {
-    constructor(storage) {
-        this.storage = storage;
-        this.workDuration = 25;
-        this.breakDuration = 5;
-        this.isRunning = false;
-        this.isWorkSession = true;
-        this.timeRemaining = this.workDuration * 60;
-        this.timerInterval = null;
-
-        this.loadSettings();
-        this.loadSessionStats();
-        this.setupEventListeners();
-        this.updateDisplay();
-    }
-
-    setupEventListeners() {
-        document.getElementById('timerStart').addEventListener('click', () => this.start());
-        document.getElementById('timerPause').addEventListener('click', () => this.pause());
-        document.getElementById('timerReset').addEventListener('click', () => this.reset());
-        document.getElementById('applyTimerSettings').addEventListener('click', () => this.applySettings());
-
-        document.getElementById('workDuration').addEventListener('change', (e) => {
-            this.workDuration = parseInt(e.target.value) || 25;
-        });
-        document.getElementById('breakDuration').addEventListener('change', (e) => {
-            this.breakDuration = parseInt(e.target.value) || 5;
-        });
-    }
-
-    loadSettings() {
-        const settings = this.storage.get('timerSettings', {
-            workDuration: 25,
-            breakDuration: 5
-        });
-        this.workDuration = settings.workDuration;
-        this.breakDuration = settings.breakDuration;
-        this.timeRemaining = this.workDuration * 60;
-
-        document.getElementById('workDuration').value = this.workDuration;
-        document.getElementById('breakDuration').value = this.breakDuration;
-    }
-
-    loadSessionStats() {
-        const stats = this.storage.get('timerStats', {
-            sessionsCompleted: 0,
-            totalBreaks: 0,
-            totalMinutesStudied: 0
-        });
-        this.stats = stats;
-        this.updateStatsDisplay();
-    }
-
-    applySettings() {
-        this.workDuration = parseInt(document.getElementById('workDuration').value) || 25;
-        this.breakDuration = parseInt(document.getElementById('breakDuration').value) || 5;
-
-        this.storage.set('timerSettings', {
-            workDuration: this.workDuration,
-            breakDuration: this.breakDuration
-        });
-
-        this.reset();
-    }
-
-    start() {
-        if (this.isRunning) return;
-
-        this.isRunning = true;
-        document.getElementById('timerStart').disabled = true;
-        document.getElementById('timerPause').disabled = false;
-
-        this.timerInterval = setInterval(() => {
-            this.timeRemaining--;
-
-            if (this.timeRemaining <= 0) {
-                this.completeSession();
-            }
-
-            this.updateDisplay();
-        }, 1000);
-    }
-
-    pause() {
-        this.isRunning = false;
-        clearInterval(this.timerInterval);
-        document.getElementById('timerStart').disabled = false;
-        document.getElementById('timerPause').disabled = true;
-    }
-
-    reset() {
-        this.pause();
-        this.isWorkSession = true;
-        this.timeRemaining = this.workDuration * 60;
-        document.getElementById('timerStart').disabled = false;
-        this.updateDisplay();
-    }
-
-    completeSession() {
-        this.pause();
-
-        if (this.isWorkSession) {
-            this.stats.sessionsCompleted++;
-            this.stats.totalMinutesStudied += this.workDuration;
-
-            // Log session for study tracking
-            const today = new Date().toISOString().split('T')[0];
-            const sessions = this.storage.get('dailySessions', {});
-            if (!sessions[today]) sessions[today] = 0;
-            sessions[today] += this.workDuration;
-            this.storage.set('dailySessions', sessions);
-
-            // Update streak
-            StreakCounter.updateStreak();
-
-            this.playNotification('Break time! Take a rest. 🌟');
-            this.isWorkSession = false;
-            this.timeRemaining = this.breakDuration * 60;
-        } else {
-            this.stats.totalBreaks++;
-            this.playNotification('Break over! Ready to focus? 💪');
-            this.isWorkSession = true;
-            this.timeRemaining = this.workDuration * 60;
-        }
-
-        this.saveSessionStats();
-        this.updateStatsDisplay();
-        this.updateDisplay();
-    }
-
-    playNotification(message) {
-        if (this.storage.get('settings', {}).soundEnabled !== false) {
-            // Create a simple beep sound
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-
-            oscillator.frequency.value = 800;
-            oscillator.type = 'sine';
-
-            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-
-            oscillator.start(audioContext.currentTime);
-            oscillator.stop(audioContext.currentTime + 0.5);
-        }
-        console.log(message);
-    }
-
-    updateDisplay() {
-        const minutes = Math.floor(this.timeRemaining / 60);
-        const seconds = this.timeRemaining % 60;
-        const display = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-
-        document.getElementById('timerValue').textContent = display;
-        document.getElementById('timerLabel').textContent = this.isWorkSession ? 'Work Time' : 'Break Time';
-
-        // Update progress ring
-        const progressRing = document.querySelector('.progress-ring-circle');
-        const circumference = 2 * Math.PI * 90;
-        const totalSeconds = (this.isWorkSession ? this.workDuration : this.breakDuration) * 60;
-        const progress = this.timeRemaining / totalSeconds;
-        const offset = circumference * (1 - progress);
-        progressRing.style.strokeDashoffset = offset;
-    }
-
-    updateStatsDisplay() {
-        document.getElementById('sessionsCompleted').textContent = this.stats.sessionsCompleted;
-        document.getElementById('totalBreaks').textContent = this.stats.totalBreaks;
-        const todayMinutes = this.getTodaysFocusTime();
-        document.getElementById('todaysFocus').textContent = `${todayMinutes}m`;
-    }
-
-    saveSessionStats() {
-        this.storage.set('timerStats', this.stats);
-    }
-
-    getTodaysFocusTime() {
-        const today = new Date().toISOString().split('T')[0];
-        const sessions = this.storage.get('dailySessions', {});
-        return sessions[today] || 0;
-    }
-
-    getTotalStudyTime() {
-        const sessions = this.storage.get('dailySessions', {});
-        return Object.values(sessions).reduce((a, b) => a + b, 0);
-    }
-}
-
-// ============================================================================
-// STREAK COUNTER - Tracks daily study streaks
-// ============================================================================
-class StreakCounter {
-    static init(storage) {
-        this.storage = storage;
-        this.updateDisplay();
-    }
-
-    static updateStreak() {
-        const today = new Date().toISOString().split('T')[0];
-        const streakData = this.storage.get('streakData', {
-            currentStreak: 0,
-            lastDate: null,
-            longestStreak: 0,
-            studyDates: []
-        });
-
-        if (streakData.lastDate !== today) {
-            if (this.isConsecutiveDay(streakData.lastDate)) {
-                streakData.currentStreak++;
-            } else if (streakData.lastDate) {
-                streakData.currentStreak = 1;
-            } else {
-                streakData.currentStreak = 1;
-            }
-
-            streakData.lastDate = today;
-            streakData.longestStreak = Math.max(streakData.longestStreak, streakData.currentStreak);
-
-            if (!streakData.studyDates.includes(today)) {
-                streakData.studyDates.push(today);
-            }
-
-            this.storage.set('streakData', streakData);
-        }
-
-        this.updateDisplay();
-    }
-
-    static isConsecutiveDay(lastDate) {
-        if (!lastDate) return false;
-        const last = new Date(lastDate);
-        const today = new Date();
-        const yesterday = new Date(today);
-        yesterday.setDate(yesterday.getDate() - 1);
-        return last.toISOString().split('T')[0] === yesterday.toISOString().split('T')[0];
-    }
-
-    static updateDisplay() {
-        const streakData = this.storage.get('streakData', { currentStreak: 0 });
-        document.getElementById('dailyStreak').textContent = `${streakData.currentStreak} 🔥`;
-    }
-
-    static getStreakData() {
-        return this.storage.get('streakData', { currentStreak: 0 });
     }
 }
 
@@ -577,12 +232,15 @@ class QuizEngine {
             Array.isArray(quiz.questions) &&
             quiz.questions.length > 0 &&
             quiz.questions.every(question =>
-                typeof question.text === 'string' &&
-                Array.isArray(question.options) &&
-                question.options.length >= 2 &&
-                Number.isInteger(question.correct) &&
-                question.correct >= 0 &&
-                question.correct < question.options.length
+                question && typeof question.text === 'string' &&
+                (!question.image || StudyImages.isValid(question.image)) &&
+                (question.type === 'essay' || (
+                    Array.isArray(question.options) &&
+                    question.options.length >= 2 &&
+                    Number.isInteger(question.correct) &&
+                    question.correct >= 0 &&
+                    question.correct < question.options.length
+                ))
             )
         );
     }
@@ -606,6 +264,8 @@ class QuizEngine {
         this.currentQuestion = 0;
         this.lastResult = null;
         this.quizSubmitted = false;
+        this.essayAttemptId = null;
+        document.getElementById('examSubmitError').textContent = '';
 
         document.getElementById('quizSession').classList.remove('hidden');
         document.getElementById('quizResults').classList.add('hidden');
@@ -629,9 +289,23 @@ class QuizEngine {
         document.getElementById('progressFill').style.width = progressPercent + '%';
 
         const optionsContainer = document.getElementById('optionsContainer');
-        optionsContainer.innerHTML = '';
+        optionsContainer.replaceChildren();
+        StudyImages.render(document.getElementById('examQuestionImage'), question.image, PortalUI.text('examImage'));
 
-        question.options.forEach((option, index) => {
+        if (question.type === 'essay') {
+            const input = document.createElement('textarea');
+            input.className = 'exam-essay-answer';
+            input.maxLength = 10000;
+            input.dir = 'auto';
+            input.placeholder = PortalUI.text('essayAnswer');
+            input.setAttribute('aria-labelledby', 'questionText');
+            input.value = this.userAnswers[this.currentQuestion] ?? '';
+            input.addEventListener('input', () => {
+                this.userAnswers[this.currentQuestion] = input.value.trim() ? input.value : null;
+                this.updateAnswerProgress();
+            });
+            optionsContainer.appendChild(input);
+        } else question.options.forEach((option, index) => {
             const button = document.createElement('button');
             button.className = 'option-btn';
             button.textContent = option;
@@ -656,6 +330,10 @@ class QuizEngine {
         buttons.forEach((btn, i) => {
             btn.classList.toggle('selected', i === index);
         });
+        this.updateAnswerProgress();
+    }
+
+    updateAnswerProgress() {
         const answeredCount = this.userAnswers.filter(answer => answer !== null).length;
         document.getElementById('questionProgress').textContent = PortalUI.text('answeredProgress', {
             answered: answeredCount,
@@ -684,12 +362,19 @@ class QuizEngine {
         this.quizSubmitted = true;
         const submitButton = document.getElementById('submitQuiz');
         submitButton.disabled = true;
+        const submitError = document.getElementById('examSubmitError');
+        submitError.textContent = '';
         const saveMessage = document.getElementById('examSaveMessage');
         saveMessage.textContent = PortalUI.text('savingExamResult');
         let correctCount = 0;
         const wrongAnswers = [];
+        const essays = [];
 
         this.currentQuiz.questions.forEach((question, index) => {
+            if (question.type === 'essay') {
+                essays.push({ index, prompt: question.text, answer: this.userAnswers[index]?.trim() || '' });
+                return;
+            }
             const isCorrect = this.userAnswers[index] === question.correct;
             if (isCorrect) {
                 correctCount++;
@@ -706,7 +391,6 @@ class QuizEngine {
         const score = Math.round((correctCount / this.currentQuiz.questions.length) * 100);
 
         // Save quiz result locally
-        const results = this.storage.get('quizResults', []);
         const result = {
             attemptId: window.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, character => {
                 const random = Math.random() * 16 | 0;
@@ -719,13 +403,36 @@ class QuizEngine {
             totalQuestions: this.currentQuiz.questions.length,
             studentName: this.studentName
         };
+        if (essays.length) {
+            this.essayAttemptId ||= result.attemptId;
+            result.attemptId = this.essayAttemptId;
+            result.pending = true;
+            const quiz = this.currentQuiz;
+            const userId = PortalBackend.user?.id;
+            try {
+                if (!userId || !quiz.id) throw new Error(PortalUI.text('essaySignIn'));
+                await PortalBackend.saveExamResult({ ...result, examId: quiz.id, essays, answers: this.userAnswers });
+                if (PortalBackend.user?.id !== userId || this.currentQuiz !== quiz) {
+                    submitButton.disabled = false;
+                    return;
+                }
+            } catch (error) {
+                this.quizSubmitted = false;
+                submitButton.disabled = false;
+                submitError.textContent = error.message;
+                return;
+            }
+        }
+        const results = this.storage.get('quizResults', []).filter(attempt => attempt.attemptId !== result.attemptId);
         results.push(result);
         const savedLocally = this.storage.set('quizResults', results);
         PortalUI.updateDashboard();
         PortalUI.renderExamResults();
-        this.displayResults(correctCount, wrongAnswers, score);
+        this.displayResults(correctCount, wrongAnswers, score, result.pending);
         try {
-            if (window.PortalBackend?.user) {
+            if (result.pending) {
+                saveMessage.textContent = PortalUI.text('essayPending');
+            } else if (window.PortalBackend?.user) {
                 await PortalBackend.saveExamResult({
                     ...result,
                     examId: this.currentQuiz.id
@@ -744,13 +451,13 @@ class QuizEngine {
         }
     }
 
-    displayResults(correctCount, wrongAnswers, score) {
-        this.lastResult = { correctCount, wrongAnswers, score };
+    displayResults(correctCount, wrongAnswers, score, pending = false) {
+        this.lastResult = { correctCount, wrongAnswers, score, pending };
         document.getElementById('quizSession').classList.add('hidden');
         document.getElementById('quizResults').classList.remove('hidden');
 
-        document.getElementById('finalScore').textContent = `${score}%`;
-        document.getElementById('correctCount').textContent = `${correctCount}/${this.currentQuiz.questions.length}`;
+        document.getElementById('finalScore').textContent = pending ? PortalUI.text('essayPending') : score + '%';
+        document.getElementById('correctCount').textContent = pending ? '—' : correctCount + '/' + this.currentQuiz.questions.length;
 
         const reviewContainer = document.getElementById('reviewContainer');
         reviewContainer.replaceChildren();
@@ -812,876 +519,6 @@ class QuizEngine {
 }
 
 // ============================================================================
-// NOTES MODULE - Markdown-supported note-taking with localStorage
-// ============================================================================
-class NotesManager {
-    constructor(storage) {
-        this.storage = storage;
-        this.currentNoteId = null;
-        this.notes = {};
-
-        this.loadNotes();
-        this.setupEventListeners();
-        this.renderNotesList();
-    }
-
-    setupEventListeners() {
-        document.getElementById('saveNote').addEventListener('click', () => this.saveNote());
-        document.getElementById('deleteNote').addEventListener('click', () => this.deleteNote());
-
-        document.getElementById('noteContent').addEventListener('input', (e) => {
-            this.updatePreview(e.target.value);
-        });
-
-        document.getElementById('noteTitle').addEventListener('input', () => {
-            if (this.currentNoteId) {
-                this.notes[this.currentNoteId].title = document.getElementById('noteTitle').value;
-            }
-        });
-    }
-
-    loadNotes() {
-        this.notes = this.storage.get('notes', {});
-    }
-
-    saveNote() {
-        const title = document.getElementById('noteTitle').value.trim() || 'Untitled';
-        const content = document.getElementById('noteContent').value;
-        const subject = document.getElementById('noteSubject') ? document.getElementById('noteSubject').value : DEFAULT_SUBJECTS[0];
-
-        if (!content.trim()) {
-            alert(PortalUI.text('noteContentRequired'));
-            return;
-        }
-
-        if (!this.currentNoteId) {
-            this.currentNoteId = 'note_' + Date.now();
-        }
-
-        this.notes[this.currentNoteId] = {
-            id: this.currentNoteId,
-            title: title,
-            content: content,
-            subject: subject,
-            created: this.notes[this.currentNoteId]?.created || new Date().toISOString(),
-            modified: new Date().toISOString()
-        };
-
-        this.storage.set('notes', this.notes);
-        this.renderNotesList();
-        alert(PortalUI.text('noteSaved'));
-    }
-
-    deleteNote() {
-        if (!this.currentNoteId) return;
-        if (!confirm(PortalUI.text('confirmDeleteNote'))) return;
-
-        delete this.notes[this.currentNoteId];
-        this.storage.set('notes', this.notes);
-
-        this.currentNoteId = null;
-        document.getElementById('noteTitle').value = '';
-        document.getElementById('noteContent').value = '';
-        document.getElementById('notePreview').innerHTML = '';
-
-        this.renderNotesList();
-    }
-
-    renderNotesList() {
-        const notesList = document.getElementById('notesList');
-        const filterSubject = document.getElementById('notesFilterSubject') ? document.getElementById('notesFilterSubject').value : 'all';
-        notesList.innerHTML = '';
-        let filtered = Object.values(this.notes);
-        if (filterSubject && filterSubject !== 'all') {
-            filtered = filtered.filter(n => n.subject === filterSubject);
-        }
-        // Folder system: group by subject
-        const grouped = {};
-        filtered.forEach(note => {
-            if (!grouped[note.subject]) grouped[note.subject] = [];
-            grouped[note.subject].push(note);
-        });
-        Object.keys(grouped).forEach(subject => {
-            const folderDiv = document.createElement('div');
-            folderDiv.className = 'notes-folder';
-            const folderTitle = document.createElement('strong');
-            folderTitle.textContent = `📁 ${PortalUI.subjectName(subject)}`;
-            folderDiv.appendChild(folderTitle);
-            grouped[subject].forEach(note => {
-                const div = document.createElement('div');
-                div.className = 'note-item';
-                div.innerHTML = `
-                    <h4>${this.escapeHtml(note.title)}</h4>
-                    <p>${this.escapeHtml(note.content.substring(0, 50))}...</p>
-                    <small>${new Date(note.modified).toLocaleDateString()}</small>
-                `;
-                div.addEventListener('click', () => this.loadNote(note.id));
-                folderDiv.appendChild(div);
-            });
-            notesList.appendChild(folderDiv);
-        });
-    }
-
-    loadNote(noteId) {
-        this.currentNoteId = noteId;
-        const note = this.notes[noteId];
-
-        document.getElementById('noteTitle').value = note.title;
-        document.getElementById('noteContent').value = note.content;
-        this.updatePreview(note.content);
-    }
-
-    updatePreview(markdown) {
-        const preview = document.getElementById('notePreview');
-        let html = this.markdownToHtml(markdown);
-        // Simple KaTeX/LaTeX rendering (placeholder)
-        html = html.replace(/\$(.+?)\$/g, '<span class="math">$1</span>');
-        preview.innerHTML = html;
-    }
-
-    markdownToHtml(markdown) {
-        let html = this.escapeHtml(markdown);
-
-        // Headings
-        html = html.replace(/^### (.*?)$/gm, '<h3>$1</h3>');
-        html = html.replace(/^## (.*?)$/gm, '<h2>$1</h2>');
-        html = html.replace(/^# (.*?)$/gm, '<h1>$1</h1>');
-
-        // Bold and Italic
-        html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
-        html = html.replace(/\`(.*?)\`/g, '<code>$1</code>');
-
-        // Links
-        html = html.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank">$1</a>');
-
-        // Line breaks
-        html = html.replace(/\n/g, '<br>');
-
-        return html;
-    }
-
-    escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
-    }
-}
-
-// ============================================================================
-// STUDY TRACKER - Calculates total study time and analytics
-// ============================================================================
-class StudyTracker {
-    static init(storage) {
-        this.storage = storage;
-        this.updateTotalTime();
-    }
-
-    static getTotalStudyTime() {
-        const sessions = this.storage.get('dailySessions', {});
-        return Object.values(sessions).reduce((a, b) => a + b, 0);
-    }
-
-    static updateTotalTime() {
-        const totalMinutes = this.getTotalStudyTime();
-        const hours = Math.floor(totalMinutes / 60);
-        const minutes = totalMinutes % 60;
-
-        document.getElementById('totalTimeStudied').textContent = `${hours}h ${minutes}m`;
-    }
-
-    static getDailyStats(date = null) {
-        const targetDate = date ? date.toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
-        const sessions = this.storage.get('dailySessions', {});
-        return sessions[targetDate] || 0;
-    }
-
-    static getWeeklyStats() {
-        const sessions = this.storage.get('dailySessions', {});
-        const weekData = {};
-
-        for (let i = 6; i >= 0; i--) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-            const dateStr = date.toISOString().split('T')[0];
-            weekData[dateStr] = sessions[dateStr] || 0;
-        }
-
-        return weekData;
-    }
-
-    static getQuizStats() {
-        const results = this.storage.get('quizResults', []);
-        if (results.length === 0) return null;
-
-        const avgScore = Math.round(
-            results.reduce((sum, r) => sum + r.score, 0) / results.length
-        );
-
-        return {
-            totalQuizzes: results.length,
-            averageScore: avgScore,
-            results: results
-        };
-    }
-}
-
-// ============================================================================
-// SUBJECT TOOLS - Helpers and resources for each subject
-// ============================================================================
-class SubjectToolsManager {
-    constructor(storage) {
-        this.storage = storage;
-        this.subjects = [
-            {
-                key: 'arabic',
-                label: 'Arabic',
-                overview: 'Dictionary, grammar checks, and detailed إعراب analysis for Arabic sentences.',
-                tools: [
-                    { title: 'Arabic Dictionary Lookup', keyword: 'dictionary' },
-                    { title: 'Arabic Grammar Checker', keyword: 'grammar' },
-                    { title: 'I‘rab / Syntax Assistant', keyword: 'iʿrab' }
-                ],
-                resources: [
-                    { title: 'Almaany Arabic Dictionary', url: 'https://www.almaany.com/ar/', description: 'Arabic meanings with sample usage and root forms.' },
-                    { title: 'Nahw Grammar Lessons', url: 'https://www.arabicgrammar.com/', description: 'Structured grammar lessons for Arabic syntax and morphology.' },
-                    { title: 'Arabic Syntax Guide', url: 'https://qfi.org/resource/the-basics-of-arabic-grammar/', description: 'Practical guides for Arabic sentence structure and case endings.' }
-                ]
-            },
-            {
-                key: 'math',
-                label: 'Math',
-                overview: 'Scientific calculator, graph plotter, and math resources for algebra and geometry.',
-                tools: [
-                    { title: 'Scientific Calculator', keyword: 'calculator' },
-                    { title: 'Graphing Tool', keyword: 'graph' },
-                    { title: 'Formula Reference', keyword: 'formulas' }
-                ],
-                resources: [
-                    { title: 'Khan Academy Math', url: 'https://www.khanacademy.org/math', description: 'Free math lessons and practice across school topics.' },
-                    { title: 'Desmos Graphing Calculator', url: 'https://www.desmos.com/calculator', description: 'Interactive graphing for algebra and functions.' },
-                    { title: 'Math is Fun', url: 'https://www.mathsisfun.com/', description: 'Clear explanations and examples for core math ideas.' }
-                ]
-            },
-            {
-                key: 'english',
-                label: 'English',
-                overview: 'Grammar checking, dictionary lookup, and thesaurus support for English with Arabic translations.',
-                tools: [
-                    { title: 'English Dictionary Lookup', keyword: 'dictionary' },
-                    { title: 'Grammar Checker', keyword: 'grammar' },
-                    { title: 'Thesaurus Lookup', keyword: 'thesaurus' }
-                ],
-                resources: [
-                    { title: 'Cambridge Dictionary', url: 'https://dictionary.cambridge.org/', description: 'Definitions, pronunciation, and grammar examples.' },
-                    { title: 'Merriam-Webster Thesaurus', url: 'https://www.merriam-webster.com/thesaurus', description: 'Synonyms and antonyms for richer vocabulary.' },
-                    { title: 'Oxford Learner’s Dictionaries', url: 'https://www.oxfordlearnersdictionaries.com/', description: 'Learner-friendly English usage and examples.' }
-                ]
-            }
-        ];
-
-        this.arabicDictionary = {
-            كتاب: { meaningAr: 'كتاب', meaningEn: 'book', root: 'ك ت ب', pos: 'اسم', example: 'قرأتُ كتابًا مفيدًا.' },
-            طالب: { meaningAr: 'طالب', meaningEn: 'student', root: 'ط ل ب', pos: 'اسم', example: 'الطالبُ مجتهدٌ.' },
-            مدرسة: { meaningAr: 'مدرسة', meaningEn: 'school', root: 'م د ر س', pos: 'اسم', example: 'المدرسةُ واسعةٌ.' },
-            درس: { meaningAr: 'درس', meaningEn: 'lesson', root: 'د ر س', pos: 'اسم', example: 'درسُ اليومِ مفيدٌ.' },
-            علم: { meaningAr: 'علم', meaningEn: 'knowledge', root: 'ع ل م', pos: 'اسم', example: 'العلمُ نورٌ.' },
-            كتب: { meaningAr: 'كتب', meaningEn: 'he wrote / books', root: 'ك ت ب', pos: 'فعل / اسم', example: 'كتبَ الرسالةَ.' },
-            قرأ: { meaningAr: 'قرأ', meaningEn: 'he read', root: 'ق ر أ', pos: 'فعل', example: 'قرأَ الطالبُ الكتابَ.' },
-            بيت: { meaningAr: 'بيت', meaningEn: 'house', root: 'ب ي ت', pos: 'اسم', example: 'البيتُ جميلٌ.' },
-            كبير: { meaningAr: 'كبير', meaningEn: 'big', root: 'ك ب ر', pos: 'صفة', example: 'الكتابُ كبيرٌ.' }
-        };
-
-        this.englishTranslations = {
-            improve: 'تحسين',
-            student: 'طالب',
-            school: 'مدرسة',
-            study: 'يدرس',
-            book: 'كتاب',
-            difficult: 'صعب',
-            easy: 'سهل',
-            help: 'مساعدة',
-            grammar: 'قواعد',
-            sentence: 'جملة'
-        };
-
-        this.mathHistory = [];
-
-        this.currentSubject = 'arabic';
-        this.renderTabs();
-        this.renderSection();
-        this.setupEventListeners();
-    }
-
-    setupEventListeners() {
-        document.getElementById('subjectToolsSearchBtn')?.addEventListener('click', () => this.handleSearch());
-        document.getElementById('subjectToolsSearch')?.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                this.handleSearch();
-            }
-        });
-
-        document.getElementById('subjectToolsTabs')?.addEventListener('click', (event) => {
-            const button = event.target.closest('.subject-tool-btn');
-            if (!button) return;
-            const subject = button.dataset.subject;
-            if (subject) {
-                this.changeSubject(subject);
-            }
-        });
-    }
-
-    renderTabs() {
-        const tabsContainer = document.getElementById('subjectToolsTabs');
-        if (!tabsContainer) return;
-        tabsContainer.innerHTML = this.subjects.map(subject => `
-            <button type="button" class="subject-tool-btn${subject.key === this.currentSubject ? ' active' : ''}" data-subject="${subject.key}">
-                ${subject.label}
-            </button>
-        `).join('');
-    }
-
-    changeSubject(subjectKey) {
-        if (this.currentSubject === subjectKey) return;
-        this.currentSubject = subjectKey;
-        this.renderTabs();
-        this.renderSection();
-    }
-
-    handleSearch() {
-        const query = document.getElementById('subjectToolsSearch')?.value.trim().toLowerCase() || '';
-        this.renderSection(query);
-    }
-
-    getCurrentSubject() {
-        return this.subjects.find(subject => subject.key === this.currentSubject);
-    }
-
-    renderSection(searchQuery = '') {
-        const content = document.getElementById('subjectToolsContent');
-        if (!content) return;
-
-        const subject = this.getCurrentSubject();
-        if (!subject) return;
-
-        const searchResults = this.searchItems(searchQuery, subject);
-        const searchHtml = searchQuery ? this.renderSearchResults(searchResults, searchQuery) : '';
-        const toolPanel = this.renderSubjectPanel(subject);
-        const resourcePanel = this.renderResourcePanel(subject);
-
-        content.innerHTML = `${searchHtml}${toolPanel}${resourcePanel}`;
-        this.attachSubjectListeners(subject);
-    }
-
-    searchItems(query, currentSubject) {
-        if (!query) return [];
-        const normalized = query.toLowerCase();
-        const allItems = this.subjects.flatMap(subject => [
-            ...subject.tools.map(tool => ({ subject: subject.key, title: tool.title, type: 'tool' })),
-            ...subject.resources.map(resource => ({ subject: subject.key, title: resource.title, type: 'resource', url: resource.url }))
-        ]);
-        return allItems.filter(item => item.title.toLowerCase().includes(normalized));
-    }
-
-    renderSearchResults(results, query) {
-        if (results.length === 0) {
-            return `<div class="tool-card"><h4>Search Results</h4><p class="tool-output">No tools or resources found for "${query}". Try simpler keywords like dictionary, grammar, calculator, or thesaurus.</p></div>`;
-        }
-
-        return `
-            <div class="tool-card">
-                <h4>Search Results</h4>
-                <div class="search-results">
-                    ${results.map(result => `
-                        <div class="result-item" data-subject="${result.subject}" data-type="${result.type}" data-url="${result.url || ''}">
-                            <strong>${result.title}</strong>
-                            <div>Subject: ${this.subjects.find(s => s.key === result.subject)?.label || result.subject}</div>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>
-        `;
-    }
-
-    renderSubjectPanel(subject) {
-        return `
-            <div class="tool-panel">
-                <div class="tool-card">
-                    <h3>${subject.label}</h3>
-                    <p>${subject.overview}</p>
-                </div>
-                ${this.renderSubjectTools(subject)}
-            </div>
-        `;
-    }
-
-    renderSubjectTools(subject) {
-        if (subject.key === 'arabic') {
-            return `
-                <div class="tool-grid">
-                    <div class="tool-card arabic-tool">
-                        <h4>Arabic Dictionary Lookup</h4>
-                        <label for="arabicLookupInput">Enter Arabic or English word</label>
-                        <input id="arabicLookupInput" dir="auto" type="text" placeholder="مثال: كتاب or book" class="input-field">
-                        <div class="tool-actions">
-                            <button id="arabicLookupBtn" class="btn btn-primary">Lookup</button>
-                        </div>
-                        <div id="arabicLookupResult" class="tool-output">Type a word and click Lookup.</div>
-                    </div>
-                    <div class="tool-card arabic-tool">
-                        <h4>Arabic Grammar Checker</h4>
-                        <label for="arabicGrammarInput">Enter a short sentence</label>
-                        <textarea id="arabicGrammarInput" dir="auto" placeholder="اكتب جملة عربية هنا..."></textarea>
-                        <div class="tool-actions">
-                            <button id="arabicGrammarBtn" class="btn btn-primary">Check Grammar</button>
-                        </div>
-                        <div id="arabicGrammarResult" class="tool-output">Paste a sentence to get grammar hints.</div>
-                    </div>
-                    <div class="tool-card arabic-tool">
-                        <h4>I‘rab / Syntax Assistant</h4>
-                        <label for="arabicI3rabInput">Enter a sentence for detailed analysis</label>
-                        <input id="arabicI3rabInput" dir="auto" type="text" placeholder="مثال: الطالبُ يدرسُ الدرسَ" class="input-field">
-                        <div class="tool-actions">
-                            <button id="arabicI3rabBtn" class="btn btn-primary">Analyze</button>
-                        </div>
-                        <div id="arabicI3rabResult" class="tool-output">This tool analyzes Arabic sentence structure and case endings.</div>
-                    </div>
-                </div>
-            `;
-        }
-
-        if (subject.key === 'math') {
-            return `
-                <div class="tool-grid">
-                    <div class="tool-card">
-                        <h4>Scientific Calculator</h4>
-                        <label for="mathCalcInput">Enter expression</label>
-                        <input id="mathCalcInput" type="text" placeholder="Example: 2*(3+1)/4 or sin(45)" class="input-field">
-                        <div class="tool-actions">
-                            <button id="mathCalcBtn" class="btn btn-primary">Calculate</button>
-                        </div>
-                        <div id="mathCalcResult" class="tool-output">Enter a math expression and click Calculate.</div>
-                        <div id="mathCalcHistory" class="tool-output" style="font-size:0.95rem;">Calculation history will appear here.</div>
-                    </div>
-                    <div class="tool-card">
-                        <h4>Graphing Tool</h4>
-                        <label for="mathGraphInput">Function of x</label>
-                        <input id="mathGraphInput" type="text" placeholder="Example: x^2 - 3*x + 2" class="input-field">
-                        <div class="tool-actions">
-                            <button id="mathGraphBtn" class="btn btn-primary">Plot Graph</button>
-                        </div>
-                        <div class="tool-output">
-                            <canvas id="mathGraphCanvas" width="500" height="260"></canvas>
-                            <div id="mathGraphHint" style="margin-top:0.75rem;color:var(--text-secondary);font-size:0.9rem;">Supported functions: sin, cos, tan, sqrt, abs, log, exp, PI, E.</div>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        if (subject.key === 'english') {
-            return `
-                <div class="tool-grid">
-                    <div class="tool-card">
-                        <h4>English Dictionary Lookup</h4>
-                        <label for="englishLookupInput">Enter English word</label>
-                        <input id="englishLookupInput" type="text" placeholder="Example: improve" class="input-field">
-                        <div class="tool-actions">
-                            <button id="englishLookupBtn" class="btn btn-primary">Lookup</button>
-                        </div>
-                        <div id="englishLookupResult" class="tool-output">Searches the free dictionary API for definitions and examples.</div>
-                    </div>
-                    <div class="tool-card">
-                        <h4>Grammar Checker</h4>
-                        <label for="englishGrammarInput">Enter a sentence</label>
-                        <textarea id="englishGrammarInput" placeholder="Type an English sentence here..."></textarea>
-                        <div class="tool-actions">
-                            <button id="englishGrammarBtn" class="btn btn-primary">Check Grammar</button>
-                        </div>
-                        <div id="englishGrammarResult" class="tool-output">Simple grammar hints will appear here.</div>
-                    </div>
-                    <div class="tool-card">
-                        <h4>Thesaurus Lookup</h4>
-                        <label for="englishThesaurusInput">Enter word</label>
-                        <input id="englishThesaurusInput" type="text" placeholder="Example: strong" class="input-field">
-                        <div class="tool-actions">
-                            <button id="englishThesaurusBtn" class="btn btn-primary">Find Synonyms</button>
-                        </div>
-                        <div id="englishThesaurusResult" class="tool-output">Shows synonyms from a free API when available.</div>
-                    </div>
-                </div>
-            `;
-        }
-
-        return '<div class="tool-card"><p>No subject tools available.</p></div>';
-    }
-
-    renderResourcePanel(subject) {
-        return `
-            <div class="resource-card">
-                <h4>Curated Resources</h4>
-                <ul class="resource-list">
-                    ${subject.resources.map(resource => `
-                        <li>
-                            <a href="${resource.url}" target="_blank" rel="noopener noreferrer">${resource.title}</a>
-                            ${resource.description ? `<p style="margin:0.4rem 0 0; color: var(--text-secondary); font-size:0.95rem;">${resource.description}</p>` : ''}
-                        </li>
-                    `).join('')}
-                </ul>
-            </div>
-        `;
-    }
-
-    attachSubjectListeners(subject) {
-        if (subject.key === 'arabic') {
-            document.getElementById('arabicLookupBtn')?.addEventListener('click', () => this.lookupArabicWord());
-            document.getElementById('arabicGrammarBtn')?.addEventListener('click', () => this.checkArabicGrammar());
-            document.getElementById('arabicI3rabBtn')?.addEventListener('click', () => this.analyzeArabicI3rab());
-        }
-
-        if (subject.key === 'math') {
-            document.getElementById('mathCalcBtn')?.addEventListener('click', () => this.calculateMathExpression());
-            document.getElementById('mathGraphBtn')?.addEventListener('click', () => this.plotMathGraph());
-        }
-
-        if (subject.key === 'english') {
-            document.getElementById('englishLookupBtn')?.addEventListener('click', () => this.lookupEnglishWord());
-            document.getElementById('englishGrammarBtn')?.addEventListener('click', () => this.checkEnglishGrammar());
-            document.getElementById('englishThesaurusBtn')?.addEventListener('click', () => this.lookupEnglishThesaurus());
-        }
-
-        const searchResults = document.querySelectorAll('.search-results .result-item');
-        searchResults.forEach(item => {
-            item.addEventListener('click', () => {
-                const subject = item.dataset.subject;
-                if (subject) {
-                    this.changeSubject(subject);
-                    document.getElementById('subjectToolsSearch').value = '';
-                    this.renderSection();
-                }
-            });
-        });
-    }
-
-    lookupArabicWord() {
-        const input = document.getElementById('arabicLookupInput');
-        const result = document.getElementById('arabicLookupResult');
-        const word = input?.value.trim();
-        if (!word) {
-            if (result) result.textContent = 'Please enter a word.';
-            return;
-        }
-
-        const englishMatch = word.toLowerCase();
-        if (/[A-Za-z]/.test(word)) {
-            const translation = this.englishTranslations[englishMatch];
-            if (translation) {
-                result.textContent = `English: ${word}\nArabic: ${translation}`;
-                return;
-            }
-            result.textContent = `No local Arabic translation found for "${word}". Try another English word.`;
-            return;
-        }
-
-        const entry = this.arabicDictionary[word];
-        if (entry) {
-            result.textContent = `الكلمة: ${entry.meaningAr}\nالنوع: ${entry.pos}\nالمعنى بالإنجليزية: ${entry.meaningEn}\nالجذر: ${entry.root}\nمثال: ${entry.example}`;
-            return;
-        }
-
-        result.textContent = 'No local Arabic entry found. Extend the dictionary or connect to an Arabic dictionary API for richer results.';
-    }
-
-    checkArabicGrammar() {
-        const input = document.getElementById('arabicGrammarInput');
-        const result = document.getElementById('arabicGrammarResult');
-        const text = input?.value.trim();
-        if (!text) {
-            if (result) result.textContent = 'Please enter a sentence to check.';
-            return;
-        }
-
-        const issues = [];
-        if (text.includes('  ')) issues.push('احذف المسافات المكررة واستخدم مسافة واحدة فقط.');
-        if (/[A-Za-z]/.test(text)) issues.push('الجملة تحتوي على أحرف لاتينية؛ يرجى استخدام حروف عربية.');
-        if (text.length < 10) issues.push('اكتب جملة أطول للحصول على تحليل أفضل.');
-        if (!/[.!؟]$/.test(text)) issues.push('يفضل أن تنتهي الجملة بنقطة أو علامة استفهام أو تعجب.');
-
-        const nominalSentence = /^[^\s]+\s+[^\s]+/.test(text) && !/^(ي|ت|أ|س)/.test(text);
-        if (nominalSentence) {
-            issues.push('الجملة تبدو اسمية. تأكد من وجود مبتدأ وخبر مناسبين.');
-        }
-
-        result.textContent = issues.length > 0 ? `ملاحظات لغوية:\n- ${issues.join('\n- ')}` : 'لا توجد أخطاء واضحة. هذه ملاحظات عامة فقط لتحسين صياغة الجملة.';
-    }
-
-    analyzeArabicI3rab() {
-        const input = document.getElementById('arabicI3rabInput');
-        const result = document.getElementById('arabicI3rabResult');
-        const text = input?.value.trim();
-        if (!text) {
-            if (result) result.textContent = 'Please enter a sentence for syntax analysis.';
-            return;
-        }
-
-        const particles = ['في', 'من', 'على', 'إلى', 'عن', 'ب', 'ك', 'ل', 'سوف', 'لم', 'لن', 'إن', 'أن', 'كان', 'هل', 'ما', 'ماذا', 'لمّا', 'أنّ', 'لكن', 'بل'];
-        const verbs = ['ذهب', 'يذهب', 'درس', 'يدرس', 'قرأ', 'يقرأ', 'كتب', 'يكتب', 'عمل', 'يفعل', 'أكل', 'يشرب', 'نام', 'يسافر', 'كان', 'يكون'];
-        const pronouns = ['أنا', 'أنت', 'أنتِ', 'هو', 'هي', 'نحن', 'أنتم', 'أنتن', 'هم', 'هن', 'هما'];
-        const words = text.split(/\s+/).filter(Boolean);
-
-        const analysis = words.map(word => {
-            let role = 'اسم محتمل';
-            let caseHint = 'مرفوع محتمل';
-
-            if (particles.includes(word)) {
-                role = 'حرف جر / أداة';
-                caseHint = 'لاحقاً اسم مجرور أو جملة فعلية';
-            } else if (pronouns.includes(word)) {
-                role = 'ضمير';
-                caseHint = 'مرفوع غالباً كفاعل أو مبتدأ';
-            } else if (verbs.includes(word) || /^[ي|ت|أ|س][\u0600-\u06FF]+$/.test(word) || /^(فعل|كتب|درس)$/.test(word)) {
-                role = 'فعل';
-                caseHint = 'لا ينعوت بالحركات هنا ويأتي بعده فاعل ومنصوبات';
-            } else if (word.endsWith('ُ') || word.endsWith('ٌ') || word.endsWith('وا') || word.endsWith('ون')) {
-                role = 'فاعل أو مبتدأ';
-                caseHint = 'مرفوع';
-            } else if (word.endsWith('َ') || word.endsWith('ً') || word.endsWith('ا') || word.endsWith('ة')) {
-                role = 'مفعول به أو خبر';
-                caseHint = 'منصوب أو خبر ممكن';
-            } else if (word.startsWith('ال')) {
-                role = 'اسم معرفة';
-                caseHint = 'قد يكون مبتدأ أو خبر أو مضاف إليه';
-            }
-
-            return { word, role, caseHint };
-        });
-
-        const first = words[0] || '';
-        const sentenceType = verbs.includes(first) || first.startsWith('ي') || first.startsWith('ت') || first.startsWith('أ') ? 'جملة فعلية محتملة' : 'جملة اسمية محتملة';
-
-        let summary = `نوع الجملة: ${sentenceType}\n`;
-        summary += 'تحليل الكلمات:\n';
-        summary += analysis.map((item, idx) => `${idx + 1}. ${item.word} — ${item.role} — ${item.caseHint}`).join('\n');
-
-        const prepositionIndex = words.findIndex(w => particles.includes(w));
-        if (prepositionIndex !== -1 && prepositionIndex < words.length - 1) {
-            summary += `\n\nجار ومجرور محتمل: ${words[prepositionIndex]} ${words[prepositionIndex + 1]}`;
-        }
-
-        summary += '\n\nملاحظة: هذا تحليل مبسط. راجع قواعد النحو العربية للتحقق من حالة الإعراب النهائية.';
-        result.textContent = summary;
-    }
-
-    calculateMathExpression() {
-        const input = document.getElementById('mathCalcInput');
-        const result = document.getElementById('mathCalcResult');
-        const expression = input?.value.trim();
-        if (!expression) {
-            if (result) result.textContent = 'Please enter a math expression to calculate.';
-            return;
-        }
-
-        const sanitized = expression.replace(/\^/g, '**');
-        try {
-            const value = this.safeEvalMath(sanitized, 0);
-            result.textContent = `Result: ${value}`;
-        } catch (error) {
-            result.textContent = `Error evaluating expression: ${error.message}`;
-        }
-    }
-
-    plotMathGraph() {
-        const input = document.getElementById('mathGraphInput');
-        const canvas = document.getElementById('mathGraphCanvas');
-        const resultHint = document.getElementById('mathGraphHint');
-        const expression = input?.value.trim();
-        if (!expression || !canvas) {
-            if (resultHint) resultHint.textContent = 'Enter a function like x^2 - 3*x + 2 to see the graph.';
-            return;
-        }
-
-        const sanitized = expression.replace(/\^/g, '**');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const width = canvas.width;
-        const height = canvas.height;
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, width, height);
-
-        const points = [];
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i <= 100; i++) {
-            const x = -10 + (20 * i / 100);
-            try {
-                const y = this.safeEvalMath(sanitized, x);
-                if (typeof y === 'number' && Number.isFinite(y)) {
-                    points.push({ x, y });
-                    minY = Math.min(minY, y);
-                    maxY = Math.max(maxY, y);
-                }
-            } catch {
-                // ignore bad points
-            }
-        }
-
-        if (points.length === 0) {
-            resultHint.textContent = 'Could not plot this expression. Try a simpler formula using x, +, -, *, /, ^, sin, cos, sqrt.';
-            return;
-        }
-
-        const yRange = Math.max(maxY - minY, 1);
-        const toCanvasX = x => ((x + 10) / 20) * width;
-        const toCanvasY = y => height - ((y - minY) / yRange) * height;
-
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, toCanvasY(0));
-        ctx.lineTo(width, toCanvasY(0));
-        ctx.moveTo(toCanvasX(0), 0);
-        ctx.lineTo(toCanvasX(0), height);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#6366f1';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        points.forEach((point, index) => {
-            const cx = toCanvasX(point.x);
-            const cy = toCanvasY(point.y);
-            if (index === 0) ctx.moveTo(cx, cy);
-            else ctx.lineTo(cx, cy);
-        });
-        ctx.stroke();
-
-        resultHint.textContent = `Graph plotted for y = ${expression}.`;
-    }
-
-    lookupEnglishWord() {
-        const input = document.getElementById('englishLookupInput');
-        const result = document.getElementById('englishLookupResult');
-        const word = input?.value.trim();
-        if (!word) {
-            if (result) result.textContent = 'Please enter a word.';
-            return;
-        }
-
-        if (result) result.textContent = 'Looking up word...';
-        fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`)
-            .then(res => res.json())
-            .then(data => {
-                if (!Array.isArray(data) || !data[0]) {
-                    result.textContent = `No definition found for "${word}".`;
-                    return;
-                }
-                const entry = data[0];
-                const meaning = entry.meanings?.[0];
-                const definition = meaning?.definitions?.[0]?.definition || 'No definition available.';
-                const example = meaning?.definitions?.[0]?.example || '';
-                result.textContent = `Definition: ${definition}${example ? `\nExample: ${example}` : ''}`;
-            })
-            .catch(() => {
-                if (result) result.textContent = 'Could not connect to the dictionary API. Check your internet connection.';
-            });
-    }
-
-    checkEnglishGrammar() {
-        const input = document.getElementById('englishGrammarInput');
-        const result = document.getElementById('englishGrammarResult');
-        const text = input?.value.trim();
-        if (!text) {
-            if (result) result.textContent = 'Please enter an English sentence.';
-            return;
-        }
-
-        const issues = [];
-        const lower = text.toLowerCase();
-        if (/(\b)(the|a|an)\s+\1/.test(lower)) issues.push('Repeated article detected.');
-        if (/\b(very very|so so|really really)\b/.test(lower)) issues.push('Avoid repeated intensifiers.');
-        if (/[A-Z][a-z]+\s+[A-Z][a-z]+/.test(text)) issues.push('Check capitalization; do not capitalize common words in the middle of a sentence.');
-        if (!/[.!?]$/.test(text)) issues.push('Consider ending the sentence with a period, question mark, or exclamation point.');
-
-        result.textContent = issues.length > 0 ? `Grammar hints:\n- ${issues.join('\n- ')}` : 'No obvious grammar issues detected. For deeper checking, use a dedicated grammar service.';
-    }
-
-    lookupEnglishThesaurus() {
-        const input = document.getElementById('englishThesaurusInput');
-        const result = document.getElementById('englishThesaurusResult');
-        const word = input?.value.trim();
-        if (!word) {
-            if (result) result.textContent = 'Please enter a word.';
-            return;
-        }
-
-        if (result) result.textContent = 'Looking up synonyms...';
-        fetch(`https://api.datamuse.com/words?ml=${encodeURIComponent(word)}&max=8`)
-            .then(res => res.json())
-            .then(data => {
-                if (!Array.isArray(data) || data.length === 0) {
-                    result.textContent = `No synonyms found for "${word}".`;
-                    return;
-                }
-                const synonyms = data.map(item => item.word).join(', ');
-                result.textContent = `Synonyms: ${synonyms}`;
-            })
-            .catch(() => {
-                if (result) result.textContent = 'Could not reach the thesaurus API. Check your network.';
-            });
-    }
-
-    safeEvalMath(expression, xValue) {
-        const normalized = expression.replace(/[^0-9a-zA-Z+\-*/().,\s_^]/g, '');
-        const allowed = /^(?:[0-9xX+\-*/().,\s^eE]+|(?:sin|cos|tan|abs|sqrt|log|exp|pow|PI|E))*$/i;
-        if (!allowed.test(normalized)) {
-            throw new Error('Expression contains unsupported characters or functions.');
-        }
-
-        const expressionWithX = normalized.replace(/\^/g, '**').replace(/x/gi, `(${xValue})`);
-        const fn = new Function(`return ${expressionWithX};`);
-        const result = fn();
-        if (typeof result !== 'number' || !Number.isFinite(result)) {
-            throw new Error('Invalid numeric result.');
-        }
-        return result;
-    }
-}
-
-// ============================================================================
-// FOCUS MODE - Minimalist UI toggle
-// ============================================================================
-class FocusMode {
-    static init() {
-        this.enabled = localStorage.getItem('focusMode') === 'true';
-        document.getElementById('focusModeToggle').addEventListener('click', () => this.toggle());
-
-        if (this.enabled) {
-            this.enable();
-        }
-    }
-
-    static toggle() {
-        this.enabled ? this.disable() : this.enable();
-    }
-
-    static enable() {
-        this.enabled = true;
-        document.body.classList.add('focus-mode');
-        localStorage.setItem('focusMode', 'true');
-        document.getElementById('focusModeToggle').classList.add('active');
-    }
-
-    static disable() {
-        this.enabled = false;
-        document.body.classList.remove('focus-mode');
-        localStorage.setItem('focusMode', 'false');
-        document.getElementById('focusModeToggle').classList.remove('active');
-    }
-}
-
-// ============================================================================
 // UI CONTROLLER - Manages tab switching and modal operations
 // ============================================================================
 class UIController {
@@ -1737,14 +574,14 @@ class UIController {
 
         const settings = storage.get('settings', {});
         document.getElementById('soundToggle').checked = settings.soundEnabled !== false;
-        document.getElementById('themeSelect').value = settings.theme || 'dark';
-        PortalUI.applyTheme(settings.theme || 'dark', storage, false);
+        window.addEventListener('scroll', () => PortalUI.updateScrollShade(), { passive: true });
+        PortalUI.applyTheme(settings.theme, storage, false);
         document.getElementById('themeSelect').addEventListener('change', (e) => {
             PortalUI.applyTheme(e.target.value, storage);
         });
         document.getElementById('themeToggle').addEventListener('click', () => {
-            const current = storage.get('settings', {}).theme || 'dark';
-            PortalUI.applyTheme(current === 'dark' ? 'light' : 'dark', storage);
+            const selectedOption = document.getElementById('themeSelect').selectedOptions[0];
+            PortalUI.applyTheme(selectedOption.dataset.alternateTheme, storage);
         });
 
         [
@@ -1778,577 +615,17 @@ class UIController {
 }
 
 // ============================================================================
-// PROGRESS ANALYTICS - Displays study analytics
-// ============================================================================
-class ProgressAnalytics {
-    static init(storage) {
-        this.storage = storage;
-        this.setupEventListeners();
-        this.renderAnalytics();
-    }
-
-    static setupEventListeners() {
-        document.getElementById('exportData').addEventListener('click', () => this.exportData());
-        document.getElementById('importData').addEventListener('click', () => {
-            document.getElementById('importFile').click();
-        });
-        document.getElementById('importFile').addEventListener('change', (e) => {
-            if (e.target.files[0]) this.importData(e.target.files[0]);
-        });
-        document.getElementById('clearAllData').addEventListener('click', () => this.clearAllData());
-    }
-
-    static renderAnalytics() {
-        this.renderDailyGoalChart();
-        this.renderQuizPerformanceChart();
-        this.renderStreakCalendar();
-        this.renderSpacedRepetitionQueue();
-    }
-
-    // Render a simple bar for daily goal progress (last 7 days)
-    static renderDailyGoalChart() {
-        const canvas = document.getElementById('dailyGoalCanvas');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        canvas.width = 320;
-        canvas.height = 160;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        // Get last 7 days
-        const sessions = this.storage.get('dailySessions', {});
-        const goal = 60; // minutes per day goal (customize as needed)
-        const days = [];
-        for (let i = 6; i >= 0; i--) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-            const dateStr = date.toISOString().split('T')[0];
-            days.push(dateStr);
-        }
-        // Draw bars
-        const barW = 32;
-        days.forEach((date, idx) => {
-            const x = 20 + idx * (barW + 8);
-            const y = 140;
-            const val = typeof sessions[date] === 'number' ? sessions[date] : (typeof sessions[date] === 'object' ? Object.values(sessions[date]).reduce((a,b)=>a+b,0) : 0);
-            const h = Math.min(val / goal, 1) * 100;
-            ctx.fillStyle = val >= goal ? '#4caf50' : '#2196f3';
-            ctx.fillRect(x, y - h, barW, h);
-            ctx.fillStyle = '#222';
-            ctx.font = '12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(val + 'm', x + barW/2, y - h - 6);
-            ctx.save();
-            ctx.translate(x + barW/2, y + 16);
-            ctx.rotate(-Math.PI/4);
-            ctx.fillText(date.slice(5), 0, 0);
-            ctx.restore();
-        });
-        // Draw goal line
-        ctx.strokeStyle = '#888';
-        ctx.setLineDash([4,2]);
-        ctx.beginPath();
-        ctx.moveTo(0, 40);
-        ctx.lineTo(canvas.width, 40);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.font = '12px sans-serif';
-        ctx.fillStyle = '#888';
-        ctx.fillText('Goal: ' + goal + 'm', canvas.width - 50, 35);
-    }
-
-    // Render a simple bar for quiz performance (last 5 quizzes)
-    static renderQuizPerformanceChart() {
-        const canvas = document.getElementById('quizPerformanceCanvas');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        canvas.width = 320;
-        canvas.height = 160;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        const results = this.storage.get('quizResults', []);
-        const last5 = results.slice(-5);
-        const barW = 40;
-        last5.forEach((res, idx) => {
-            const x = 30 + idx * (barW + 16);
-            const y = 140;
-            const score = res.score || 0;
-            const h = (score / 100) * 100;
-            ctx.fillStyle = score >= 80 ? '#4caf50' : (score >= 50 ? '#ffc107' : '#f44336');
-            ctx.fillRect(x, y - h, barW, h);
-            ctx.fillStyle = '#222';
-            ctx.font = '12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(score + '%', x + barW/2, y - h - 6);
-            ctx.fillText(res.subject || '', x + barW/2, y + 16);
-        });
-        ctx.font = '12px sans-serif';
-        ctx.fillStyle = '#888';
-        ctx.fillText('Last 5 Quizzes', canvas.width - 80, 20);
-    }
-
-    static renderStreakCalendar() {
-        const streakData = this.storage.get('streakData', { studyDates: [] });
-        const calendar = document.getElementById('streakCalendar');
-        calendar.innerHTML = '';
-
-        const today = new Date();
-        const studyDatesSet = new Set(streakData.studyDates);
-
-        for (let i = 30; i > 0; i--) {
-            const date = new Date(today);
-            date.setDate(date.getDate() - i);
-            const dateStr = date.toISOString().split('T')[0];
-
-            const day = document.createElement('div');
-            day.className = 'calendar-day';
-            if (studyDatesSet.has(dateStr)) {
-                day.classList.add('active');
-            }
-            day.title = dateStr;
-            calendar.appendChild(day);
-        }
-    }
-
-    static renderSpacedRepetitionQueue() {
-        const queue = this.storage.get('reviewQueue', []);
-        const container = document.getElementById('repetitionQueue');
-        container.innerHTML = '';
-
-        if (queue.length === 0) {
-            container.innerHTML = '<p>No items in review queue.</p>';
-            return;
-        }
-
-        queue.slice(0, 5).forEach(item => {
-            const div = document.createElement('div');
-            div.className = 'queue-item';
-            div.innerHTML = `
-                <p><strong>${item.text.substring(0, 50)}...</strong></p>
-                <small>Attempts: ${item.attempts}</small>
-            `;
-            container.appendChild(div);
-        });
-
-        if (queue.length > 5) {
-            const more = document.createElement('p');
-            more.innerHTML = `<small>+${queue.length - 5} more items...</small>`;
-            container.appendChild(more);
-        }
-    }
-
-    static exportData() {
-        const allData = {};
-        const keys = this.storage.getAllKeys();
-
-        keys.forEach(key => {
-            allData[key] = this.storage.get(key);
-        });
-
-        const dataStr = JSON.stringify(allData, null, 2);
-        const dataBlob = new Blob([dataStr], { type: 'application/json' });
-        const url = URL.createObjectURL(dataBlob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `study-dashboard-export-${new Date().toISOString().split('T')[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-    }
-
-    static importData(file) {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                Object.keys(data).forEach(key => {
-                    this.storage.set(key, data[key]);
-                });
-                alert('Data imported successfully! Refreshing...');
-                location.reload();
-            } catch (error) {
-                alert('Invalid file format: ' + error.message);
-            }
-        };
-        reader.readAsText(file);
-    }
-
-    static clearAllData() {
-        if (confirm('⚠️ This will delete ALL your data. Are you sure?')) {
-            if (confirm('Really? This cannot be undone!')) {
-                this.storage.clear();
-                alert('All data cleared!');
-                location.reload();
-            }
-        }
-    }
-}
-
-// ============================================================================
-// ADMIN AUTHENTICATION - Manages admin login and access control
-// ============================================================================
-class AdminAuth {
-    static init(storage) {
-        this.storage = storage;
-        this.isAdminLoggedIn = false;
-        this.setupEventListeners();
-    }
-
-    static setupEventListeners() {
-        const adminModal = document.getElementById('adminModal');
-        const adminModeBtn = document.getElementById('adminModeBtn');
-        const adminModeBtn2 = document.getElementById('adminModeBtn2');
-        const closeAdminModal = document.getElementById('closeAdminModal');
-        const adminLoginBtn = document.getElementById('adminLoginBtn');
-        const adminPasswordInput = document.getElementById('adminPassword');
-
-        if (adminModeBtn) {
-            adminModeBtn.addEventListener('click', () => this.openAdminModal());
-        }
-        if (adminModeBtn2) {
-            adminModeBtn2.addEventListener('click', () => this.openAdminModal());
-        }
-        if (closeAdminModal) {
-            closeAdminModal.addEventListener('click', () => {
-                adminModal.classList.add('hidden');
-            });
-        }
-        if (adminLoginBtn) {
-            adminLoginBtn.addEventListener('click', () => this.attemptLogin());
-        }
-        if (adminPasswordInput) {
-            adminPasswordInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') this.attemptLogin();
-            });
-        }
-    }
-
-    static openAdminModal() {
-        document.getElementById('adminModal').classList.remove('hidden');
-        document.getElementById('adminPassword').value = '';
-        document.getElementById('adminMessage').classList.add('hidden');
-    }
-
-    static attemptLogin() {
-        const input = document.getElementById('adminPassword').value;
-        const hashedInput = btoa(input);
-        const ADMIN_PASSWORD = btoa('1pisbest'); // Hardcoded admin password
-
-        if (hashedInput === ADMIN_PASSWORD) {
-            this.isAdminLoggedIn = true;
-            this.showAdminUploadArea();
-            document.getElementById('adminModal').classList.add('hidden');
-            alert('Admin mode activated! ✓');
-        } else {
-            const messageEl = document.getElementById('adminMessage');
-            messageEl.textContent = 'Incorrect password.';
-            messageEl.classList.remove('hidden');
-        }
-    }
-
-    static showAdminUploadArea() {
-        document.getElementById('adminUploadArea').classList.remove('hidden');
-        document.getElementById('adminFileUploadArea').classList.remove('hidden');
-    }
-
-    static isAdmin() {
-        return this.isAdminLoggedIn;
-    }
-}
-
-// ============================================================================
-// LECTURES MANAGER - Manages lecture videos with subject folders
-// ============================================================================
-class LecturesManager {
-    static SUBJECTS = [
-        { key: 'arabic', label: 'اللغة العربية', labelEn: 'Arabic' },
-        { key: 'english', label: 'اللغة الإنجليزية', labelEn: 'English' },
-        { key: 'math', label: 'الرياضيات', labelEn: 'Math' },
-        { key: 'science', label: 'العلوم', labelEn: 'Science' },
-        { key: 'history', label: 'التاريخ', labelEn: 'History' },
-        { key: 'philosophy', label: 'الفلسفة', labelEn: 'Philosophy' },
-        { key: 'french', label: 'اللغة الفرنسية', labelEn: 'French' },
-        { key: 'programming', label: 'البرمجة', labelEn: 'Programming' },
-        { key: 'religion', label: 'التربية الدينية', labelEn: 'Religion' }
-    ];
-
-    static init(storage) {
-        this.storage = storage;
-        this.lectures = this.loadLectures();
-        this.setupEventListeners();
-        this.render();
-    }
-
-    static loadLectures() {
-        return this.storage.get('lectures', {});
-    }
-
-    static saveLectures() {
-        this.storage.set('lectures', this.lectures);
-    }
-
-    static setupEventListeners() {
-        const uploadBtn = document.getElementById('uploadLectureBtn');
-        const fileInput = document.getElementById('lectureFile');
-        const subjectSelect = document.getElementById('lectureSubject');
-
-        if (subjectSelect) {
-            subjectSelect.innerHTML = '';
-            this.SUBJECTS.forEach(subject => {
-                const opt = document.createElement('option');
-                opt.value = subject.key;
-                opt.textContent = `${subject.labelEn} (${subject.label})`;
-                subjectSelect.appendChild(opt);
-            });
-        }
-
-        if (uploadBtn && fileInput) {
-            uploadBtn.addEventListener('click', () => {
-                if (!AdminAuth.isAdmin()) {
-                    alert('Admin mode required to upload videos');
-                    return;
-                }
-                fileInput.click();
-            });
-            fileInput.addEventListener('change', (e) => {
-                if (e.target.files[0]) {
-                    this.uploadLecture(e.target.files[0]);
-                }
-            });
-        }
-    }
-
-    static uploadLecture(file) {
-        const validTypes = ['video/mp4', 'video/quicktime'];
-        if (!validTypes.includes(file.type)) {
-            alert('Only .mp4 and .mov files are allowed');
-            return;
-        }
-
-        const subject = document.getElementById('lectureSubject').value;
-        const uploadBtn = document.getElementById('uploadLectureBtn');
-        
-        // Disable button and show loading state
-        uploadBtn.disabled = true;
-        uploadBtn.textContent = 'Uploading...';
-
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('subject', subject);
-        formData.append('type', 'lecture');
-
-        fetch('/api/upload', {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                alert(`Video "${file.name}" uploaded successfully! All users will see it.`);
-                document.getElementById('lectureFile').value = '';
-                uploadBtn.disabled = false;
-                uploadBtn.textContent = 'Upload Lecture Video';
-                // Refresh the lectures list from server
-                this.loadLecturesFromServer();
-            } else {
-                throw new Error(data.error || 'Upload failed');
-            }
-        })
-        .catch(error => {
-            alert(`Upload failed: ${error.message}`);
-            uploadBtn.disabled = false;
-            uploadBtn.textContent = 'Upload Lecture Video';
-        });
-    }
-
-    static loadLecturesFromServer() {
-        fetch('/api/lectures')
-            .then(response => response.json())
-            .then(lectures => {
-                // Convert server response to expected format
-                this.lectures = {};
-                lectures.forEach(lecture => {
-                    const subject = lecture.name.split('_')[0] || 'Other';
-                    if (!this.lectures[subject]) {
-                        this.lectures[subject] = [];
-                    }
-                    this.lectures[subject].push({
-                        name: lecture.name,
-                        url: lecture.url,
-                        size: 0
-                    });
-                });
-                this.render();
-            })
-            .catch(error => console.error('Error loading lectures:', error));
-    }
-
-    static render() {
-        const container = document.getElementById('lecturesFolders');
-        if (!container) return;
-        container.innerHTML = '';
-
-        this.SUBJECTS.forEach(subject => {
-            const folderDiv = document.createElement('div');
-            folderDiv.className = 'folder-item';
-            folderDiv.innerHTML = `
-                <div class="folder-header">
-                    <span class="folder-icon">📁</span>
-                    <div class="folder-info">
-                        <div class="folder-name">${subject.labelEn}</div>
-                        <div class="folder-label">${subject.label}</div>
-                        <div class="folder-count">${(this.lectures[subject.key] || []).length} videos</div>
-                    </div>
-                </div>
-            `;
-
-            const videosList = document.createElement('div');
-            videosList.className = 'folder-contents hidden';
-            (this.lectures[subject.key] || []).forEach(video => {
-                const videoItem = document.createElement('div');
-                videoItem.className = 'video-item';
-                videoItem.innerHTML = `
-                    <span class="video-icon">🎥</span>
-                    <span class="video-name">${video.name}</span>
-                    <small>${(video.size / 1024 / 1024).toFixed(2)} MB</small>
-                `;
-                videosList.appendChild(videoItem);
-            });
-
-            folderDiv.appendChild(videosList);
-            folderDiv.addEventListener('click', () => {
-                videosList.classList.toggle('hidden');
-            });
-            container.appendChild(folderDiv);
-        });
-    }
-}
-
-// ============================================================================
 // FILES MANAGER - Manages file uploads with subject folders
 // ============================================================================
 class FilesManager {
-    static SUBJECTS = [
-        { key: 'arabic', label: 'اللغة العربية', labelEn: 'Arabic' },
-        { key: 'english', label: 'اللغة الإنجليزية', labelEn: 'English' },
-        { key: 'math', label: 'الرياضيات', labelEn: 'Math' },
-        { key: 'science', label: 'العلوم', labelEn: 'Science' },
-        { key: 'history', label: 'التاريخ', labelEn: 'History' },
-        { key: 'philosophy', label: 'الفلسفة', labelEn: 'Philosophy' },
-        { key: 'french', label: 'اللغة الفرنسية', labelEn: 'French' },
-        { key: 'programming', label: 'البرمجة', labelEn: 'Programming' },
-        { key: 'religion', label: 'التربية الدينية', labelEn: 'Religion' },
-        { key: 'extra', label: 'إضافي', labelEn: 'Extra' }
-    ];
-
     static init(storage) {
         this.storage = storage;
         this.files = this.loadFiles();
-        this.setupEventListeners();
         this.render();
     }
 
     static loadFiles() {
         return this.storage.get('files', {});
-    }
-
-    static saveFiles() {
-        this.storage.set('files', this.files);
-    }
-
-    static setupEventListeners() {
-        const uploadBtn = document.getElementById('uploadFileBtn');
-        const fileInput = document.getElementById('fileUploadInput');
-        const subjectSelect = document.getElementById('fileSubject');
-
-        if (subjectSelect) {
-            subjectSelect.innerHTML = '';
-            this.SUBJECTS.forEach(subject => {
-                const opt = document.createElement('option');
-                opt.value = subject.key;
-                opt.textContent = `${subject.labelEn} (${subject.label})`;
-                subjectSelect.appendChild(opt);
-            });
-        }
-
-        if (uploadBtn && fileInput) {
-            uploadBtn.addEventListener('click', () => {
-                if (!AdminAuth.isAdmin()) {
-                    alert('Admin mode required to upload files');
-                    return;
-                }
-                fileInput.click();
-            });
-            fileInput.addEventListener('change', (e) => {
-                if (e.target.files[0]) {
-                    this.uploadFile(e.target.files[0]);
-                }
-            });
-        }
-    }
-
-    static uploadFile(file) {
-        const validTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif'];
-        if (!validTypes.includes(file.type)) {
-            alert('Only PDF and image files (JPG, PNG, GIF) are allowed');
-            return;
-        }
-
-        const subject = document.getElementById('fileSubject').value;
-        const uploadBtn = document.getElementById('uploadFileBtn');
-        
-        // Disable button and show loading state
-        uploadBtn.disabled = true;
-        uploadBtn.textContent = 'Uploading...';
-
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('subject', subject);
-        formData.append('type', 'file');
-
-        fetch('/api/upload', {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                alert(`File "${file.name}" uploaded successfully! All users will see it.`);
-                document.getElementById('fileUploadInput').value = '';
-                uploadBtn.disabled = false;
-                uploadBtn.textContent = 'Upload File';
-                // Refresh the files list from server
-                this.loadFilesFromServer();
-            } else {
-                throw new Error(data.error || 'Upload failed');
-            }
-        })
-        .catch(error => {
-            alert(`Upload failed: ${error.message}`);
-            uploadBtn.disabled = false;
-            uploadBtn.textContent = 'Upload File';
-        });
-    }
-
-    static loadFilesFromServer() {
-        fetch('/api/files')
-            .then(response => response.json())
-            .then(files => {
-                // Convert server response to expected format
-                this.files = {};
-                files.forEach(file => {
-                    const subject = file.name.split('_')[0] || 'Other';
-                    if (!this.files[subject]) {
-                        this.files[subject] = [];
-                    }
-                    this.files[subject].push({
-                        name: file.name,
-                        url: file.url,
-                        size: 0,
-                        type: file.name.split('.').pop()
-                    });
-                });
-                this.render();
-            })
-            .catch(error => console.error('Error loading files:', error));
     }
 
     static render() {
@@ -2607,9 +884,26 @@ const LANGUAGES = {
 const PORTAL_TRANSLATIONS = {
     en: {
         metaDescription: 'Luma Study — your calm, connected learning space', mainNavigation: 'Main navigation',
+        videoNoteTimeline: 'Note timeline',
+        videoNotes: 'Video notes', videoNoteText: 'Note', videoNoteTime: 'Timestamp (optional)',
+        useNoteCurrentTime: 'Use current time', saveVideoNote: 'Save note', noVideoNotes: 'No notes yet.',
+        noteInvalidTime: 'Enter a time like 2:35 or 1:02:35.',
+        noteTimeUnavailable: 'Start the video or type the timestamp yourself.',
+        noteSaveFailed: 'Could not save your changes. Please try again.',
+        noteSaved: 'Note saved.', openNoteVideo: 'Open video', jumpToNoteTime: 'Jump to this point in the video',
+        deleteVideoNoteConfirm: 'Delete this video note?',
+        videoEmbedUnavailable: 'YouTube could not play this video here. Use Watch on YouTube to open it in a new tab.',
+        videoReferrerRequired: 'YouTube could not identify this page. Open Luma Study in your browser, or use Watch on YouTube.',
         closeVideo: 'Close video', youtubePlayer: 'YouTube video player', closeFileViewer: 'Close file viewer', filePreview: 'File preview',
         closeSettings: 'Close settings', closeWelcome: 'Close', changeLanguage: 'Change language', english: 'English', arabic: 'Arabic',
         enableSound: 'Enable sound notifications', theme: 'Theme:', light: 'Light', dark: 'Dark',
+        themeLavenderDay: 'Lavender Day', themeIndigoNight: 'Indigo Night',
+        themeOcean: 'Ocean Light', themeOceanDark: 'Ocean Dark',
+        midnight: 'Midnight Dark', themeMidnight: 'Midnight Light',
+        themeForest: 'Forest Light', themeForestDark: 'Forest Dark',
+        themeSand: 'Sand Light', themeSandDark: 'Sand Dark',
+        themeSunshine: 'Sunshine Light', themeSunshineDark: 'Sunshine Dark',
+        themeCherryBlossom: 'Cherry Blossom Light', themeCherryBlossomDark: 'Cherry Blossom Dark',
         madeWithLove: 'Made with ❤️ by',
         enterYourName: 'Please enter your name:', nameExample: 'e.g., John Doe', startQuiz: 'Start quiz',
         invalidQuizJson: 'Could not load the quiz. Check that the selected file is valid quiz JSON.',
@@ -2644,7 +938,7 @@ const PORTAL_TRANSLATIONS = {
         name: 'Name', email: 'Email', password: 'Password', signOut: 'Sign out',
         knowledgeCheck: 'KNOWLEDGE CHECK', examIntro: 'Choose an exam and take it one question at a time.',
         yourJourney: 'YOUR JOURNEY', pastResults: 'Previous results', noResultsYet: 'Your completed exams and scores will appear here.',
-        welcomeBack: 'WELCOME BACK', readyForToday: 'Ready for today?', browseExams: 'Browse exams',
+        welcomeBack: 'WELCOME BACK', readyForToday: 'Ready for today?', browseVideos: 'Browse videos',
         examsCompleted: 'Exams completed', yourCompletedExams: 'Your completed exams', videosWatched: 'Videos watched',
         keepLearning: 'Keep learning at your pace', filesDownloaded: 'Files downloaded', resourcesForLater: 'Resources saved for later',
         studyStreak: 'Study streak', daysInARow: 'days in a row', whatsNext: "WHAT'S NEXT", upcomingExams: 'Upcoming exams',
@@ -2686,7 +980,17 @@ const PORTAL_TRANSLATIONS = {
         messageRequired: 'A message cannot be empty.', editMessagePlaceholder: 'Edit your message...',
         signInFirst: 'Sign in to join the shared group.', communityRespect: 'Keep the conversation kind and on topic.',
         adminOnly: 'Only platform admins can publish shared content.', chooseExamFile: 'Choose a valid exam JSON file.',
-        invalidExamFile: 'Exam JSON must contain a title and valid multiple-choice questions.',
+        invalidExamFile: 'Exam JSON needs a title and valid questions.',
+        noteImage: 'Note image', removeNoteImage: 'Remove saved image', frontImage: 'Question image', backImage: 'Answer image',
+        imageAttachmentError: 'Choose a PNG, JPG, or WebP image under 12 MB. If it still fails, try a smaller image.',
+        imageQuestionNumber: 'Question number', examImage: 'Question image', attachExamImage: 'Attach image to question',
+        chooseExamImage: 'Choose an existing question number and an image.',
+        examChanged: 'The exam changed while the image was loading. Attach it again.',
+        examImageAttached: 'Image attached. Publish or save the exam to keep it.',
+        essayAnswer: 'Type your answer', essayPending: 'Awaiting grading', essaySignIn: 'Sign in and open a published exam to submit essay answers.',
+        essayRight: 'Mark right', essayWrong: 'Mark wrong', essayUngraded: 'Ungraded',
+        essayPrompt: 'Essay question', addEssayQuestion: 'Add essay question', essayQuestionAdded: 'Question added. Set a title in the exam JSON and publish when ready.',
+        essayMarkedRight: 'Marked right', essayMarkedWrong: 'Marked wrong',
         examPublished: 'Exam published for all learners.', publishExam: 'Publish exam', examJson: 'Exam JSON',
         dueDate: 'Due date (optional)', addFile: 'Add file', fileTitle: 'File title', chooseFile: 'Choose a file',
         uploadFile: 'Upload file', fileDetailsRequired: 'Choose a file and enter its title.',
@@ -2700,6 +1004,7 @@ const PORTAL_TRANSLATIONS = {
         deleteTask: 'Delete task', noTasks: 'No study tasks yet.', taskScheduled: 'Scheduled',
         invalidFocusSettings: 'Use valid work, rest, and prompt intervals within the allowed ranges.',
         safeCheckpointDeferred: 'Finish your exam or current edit before reviewing a card.',
+        cardSaveFailed: 'Could not save these cards on this device. Check your browser storage and try again.',
         createDeckFirst: 'Create a deck first', flashcardCount: '{count} cards',
         focusTimer: 'Focus timer', workSession: 'Work session', restSession: 'Rest session',
         workMinutes: 'Work (minutes)', restMinutes: 'Rest (minutes)',
@@ -2756,9 +1061,26 @@ const PORTAL_TRANSLATIONS = {
     },
     ar: {
         metaDescription: 'لوما للدراسة — مساحة تعلم هادئة ومترابطة', mainNavigation: 'التنقل الرئيسي',
+        videoNoteTimeline: 'الخط الزمني للملاحظات',
+        videoNotes: 'ملاحظات الفيديو', videoNoteText: 'ملاحظة', videoNoteTime: 'الوقت في الفيديو (اختياري)',
+        useNoteCurrentTime: 'استخدام الوقت الحالي', saveVideoNote: 'حفظ الملاحظة', noVideoNotes: 'لا توجد ملاحظات بعد.',
+        noteInvalidTime: 'أدخل وقتًا مثل 2:35 أو 1:02:35.',
+        noteTimeUnavailable: 'شغّل الفيديو أو اكتب الوقت بنفسك.',
+        noteSaveFailed: 'تعذّر حفظ التغييرات. حاول مرة أخرى.',
+        noteSaved: 'تم حفظ الملاحظة.', openNoteVideo: 'فتح الفيديو', jumpToNoteTime: 'الانتقال إلى هذا الوقت في الفيديو',
+        deleteVideoNoteConfirm: 'هل تريد حذف ملاحظة الفيديو؟',
+        videoEmbedUnavailable: 'تعذّر تشغيل الفيديو هنا. استخدم «شاهد على يوتيوب» لفتحه في علامة تبويب جديدة.',
+        videoReferrerRequired: 'لم يتمكّن يوتيوب من التعرّف على هذه الصفحة. افتح Luma Study في متصفحك أو استخدم «شاهد على يوتيوب».',
         closeVideo: 'إغلاق الفيديو', youtubePlayer: 'مشغل فيديو يوتيوب', closeFileViewer: 'إغلاق عارض الملفات', filePreview: 'معاينة الملف',
         closeSettings: 'إغلاق الإعدادات', closeWelcome: 'إغلاق', changeLanguage: 'تغيير اللغة', english: 'الإنجليزية', arabic: 'العربية',
         enableSound: 'تفعيل إشعارات الصوت', theme: 'المظهر:', light: 'فاتح', dark: 'داكن',
+        themeLavenderDay: 'الخزامى النهاري', themeIndigoNight: 'النيلي الليلي',
+        themeOcean: 'المحيط الفاتح', themeOceanDark: 'المحيط الداكن',
+        midnight: 'منتصف الليل الداكن', themeMidnight: 'منتصف الليل الفاتح',
+        themeForest: 'الغابة الفاتح', themeForestDark: 'الغابة الداكن',
+        themeSand: 'الرمال الفاتح', themeSandDark: 'الرمال الداكن',
+        themeSunshine: 'أشعة الشمس الفاتح', themeSunshineDark: 'أشعة الشمس الداكن',
+        themeCherryBlossom: 'أزهار الكرز الفاتح', themeCherryBlossomDark: 'أزهار الكرز الداكن',
         madeWithLove: 'صُنع بكل ❤️ بواسطة',
         enterYourName: 'يرجى إدخال اسمك:', nameExample: 'مثال: أحمد محمد', startQuiz: 'ابدأ الاختبار',
         invalidQuizJson: 'تعذر تحميل الاختبار. تحقق من أن الملف المحدد بصيغة JSON صالحة للاختبارات.',
@@ -2793,7 +1115,7 @@ const PORTAL_TRANSLATIONS = {
         name: 'الاسم', email: 'البريد الإلكتروني', password: 'كلمة المرور', signOut: 'تسجيل الخروج',
         knowledgeCheck: 'اختبر معلوماتك', examIntro: 'اختر اختباراً وأجب عن الأسئلة واحداً تلو الآخر.',
         yourJourney: 'رحلتك', pastResults: 'النتائج السابقة', noResultsYet: 'ستظهر هنا الاختبارات المكتملة ودرجاتك.',
-        welcomeBack: 'مرحباً بعودتك', readyForToday: 'هل أنت مستعد لليوم؟', browseExams: 'تصفح الاختبارات',
+        welcomeBack: 'مرحباً بعودتك', readyForToday: 'هل أنت مستعد لليوم؟', browseVideos: 'تصفح الفيديوهات',
         examsCompleted: 'الاختبارات المكتملة', yourCompletedExams: 'اختباراتك المكتملة', videosWatched: 'الفيديوهات المشاهدة',
         keepLearning: 'واصل التعلم بالوتيرة المناسبة لك', filesDownloaded: 'الملفات المنزلة', resourcesForLater: 'مصادر محفوظة لاحقاً',
         studyStreak: 'سلسلة الدراسة', daysInARow: 'أيام متتالية', whatsNext: 'ماذا بعد؟', upcomingExams: 'الاختبارات القادمة',
@@ -2836,7 +1158,17 @@ const PORTAL_TRANSLATIONS = {
         signInFirst: 'سجل الدخول للانضمام إلى المجموعة.', communityRespect: 'يرجى الحفاظ على حوار لطيف ومرتبط بالدراسة.',
         adminOnly: 'يمكن لمسؤولي المنصة فقط نشر المحتوى المشترك.', chooseExamFile: 'اختر ملف JSON صالحاً للاختبار.',
         invalidExamFile: 'يجب أن يحتوي JSON على عنوان وأسئلة اختيار من متعدد صالحة.',
-        examPublished: 'تم نشر الاختبار لجميع المتعلمين.', publishExam: 'نشر الاختبار', examJson: 'ملف JSON للاختبار',
+        noteImage: 'صورة الملاحظة', removeNoteImage: 'إزالة الصورة المحفوظة', frontImage: 'صورة السؤال', backImage: 'صورة الإجابة',
+        imageAttachmentError: 'اختر صورة PNG أو JPG أو WebP أقل من 12 ميجابايت. جرّب صورة أصغر إذا تعذّر رفعها.',
+        imageQuestionNumber: 'رقم السؤال', examImage: 'صورة السؤال', attachExamImage: 'إرفاق صورة بالسؤال',
+        chooseExamImage: 'اختر رقم سؤال موجود وصورة.',
+        examChanged: 'تغيّر الاختبار أثناء تحميل الصورة. أرفق الصورة مرة أخرى.',
+        examImageAttached: 'تم إرفاق الصورة. احفظ الاختبار أو انشره.',
+        essayAnswer: 'اكتب إجابتك', essayPending: 'بانتظار التصحيح', essaySignIn: 'سجّل الدخول وافتح اختبارًا منشورًا لإرسال الإجابات المقالية.',
+        essayRight: 'صحيح', essayWrong: 'خطأ', essayUngraded: 'لم تُصحّح',
+        essayPrompt: 'سؤال مقالي', addEssayQuestion: 'إضافة سؤال مقالي', essayQuestionAdded: 'تمت إضافة السؤال. اكتب عنوان الاختبار وانشره عندما يصبح جاهزًا.',
+        essayMarkedRight: 'صُحّحت كإجابة صحيحة', essayMarkedWrong: 'صُحّحت كإجابة خاطئة',
+        examPublished: 'تم نشر الاختبار لجميع المتعلمين.',  publishExam: 'نشر الاختبار', examJson: 'ملف JSON للاختبار',
         dueDate: 'موعد الاختبار (اختياري)', addFile: 'إضافة ملف', fileTitle: 'عنوان الملف', chooseFile: 'اختر ملفاً',
         uploadFile: 'رفع الملف', fileDetailsRequired: 'اختر ملفاً وأدخل عنوانه.',
         unsupportedFileType: 'استخدم PDF أو ملفاً نصياً أو Markdown أو صورة.', fileUploaded: 'تمت مشاركة الملف مع جميع المتعلمين.',
@@ -2849,6 +1181,7 @@ const PORTAL_TRANSLATIONS = {
         deleteTask: 'حذف المهمة', noTasks: 'لا توجد مهام دراسية بعد.', taskScheduled: 'الموعد',
         invalidFocusSettings: 'أدخل فترات عمل واستراحة ومراجعة صالحة ضمن الحدود المسموح بها.',
         safeCheckpointDeferred: 'أكمل الاختبار أو التعديل الحالي قبل مراجعة البطاقة.',
+        cardSaveFailed: 'تعذّر حفظ البطاقات على هذا الجهاز. تحقّق من مساحة تخزين المتصفح وحاول مجدداً.',
         createDeckFirst: 'أنشئ مجموعة أولاً', flashcardCount: '{count} بطاقة',
         focusTimer: 'مؤقت التركيز', workSession: 'جلسة عمل', restSession: 'جلسة استراحة',
         workMinutes: 'العمل (بالدقائق)', restMinutes: 'الاستراحة (بالدقائق)',
@@ -3047,6 +1380,7 @@ function updateLanguageUI(lang) {
     }
     window.subjectsManager?.renderSubjectsList();
     window.studyTools?.refreshLanguage();
+    window.videoNotes?.refresh();
     if (window.quizEngine?.currentQuiz && !document.getElementById('quizSession').classList.contains('hidden')) {
         window.quizEngine.displayQuestion();
     } else if (window.quizEngine?.currentQuiz
@@ -3055,7 +1389,8 @@ function updateLanguageUI(lang) {
         window.quizEngine.displayResults(
             window.quizEngine.lastResult.correctCount,
             window.quizEngine.lastResult.wrongAnswers,
-            window.quizEngine.lastResult.score
+            window.quizEngine.lastResult.score,
+            window.quizEngine.lastResult.pending
         );
     }
 }
@@ -3140,12 +1475,28 @@ window.PortalUI = {
         element.classList.toggle('error', type === 'error');
     },
 
+    updateScrollShade() {
+        const shade = Math.max(0, Math.min(window.scrollY / 600, 1));
+        document.body.style.setProperty('--scroll-shade', shade * 100 + '%');
+    },
+
     applyTheme(theme, storage = this.storage, persist = true) {
-        const selectedTheme = theme === 'dark' ? 'dark' : 'light';
-        document.body.classList.toggle('dark-theme', selectedTheme === 'dark');
         const themeSelect = document.getElementById('themeSelect');
-        if (themeSelect) themeSelect.value = selectedTheme;
-        if (persist && storage) {
+        const options = Array.from(themeSelect.options);
+        const option = options.find(option => option.value === theme)
+            || options.find(option => option.value === 'ocean-dark');
+        const selectedTheme = option.value;
+        const isDark = option.dataset.colorScheme === 'dark';
+
+        document.body.dataset.theme = selectedTheme;
+        this.updateScrollShade();
+        document.body.classList.toggle('dark-theme', isDark);
+        themeSelect.value = selectedTheme;
+        const browserTheme = document.querySelector('meta[name="theme-color"]');
+        if (browserTheme) {
+            browserTheme.content = getComputedStyle(document.body).getPropertyValue('--sidebar-color').trim();
+        }
+        if (storage && persist) {
             const settings = storage.get('settings', {});
             settings.theme = selectedTheme;
             storage.set('settings', settings);
@@ -3153,11 +1504,11 @@ window.PortalUI = {
         const icon = document.getElementById('themeToggleIcon');
         const label = document.getElementById('themeToggleLabel');
         const button = document.getElementById('themeToggle');
-        const switchingToDark = selectedTheme === 'light';
+        const switchingToDark = !isDark;
         if (icon) icon.textContent = switchingToDark ? '☾' : '☀';
         if (label) label.textContent = this.text(switchingToDark ? 'themeSwitchToDark' : 'themeSwitchToLight');
         if (button) {
-            button.setAttribute('aria-pressed', String(selectedTheme === 'dark'));
+            button.setAttribute('aria-pressed', String(isDark));
             button.setAttribute('aria-label', this.text(switchingToDark ? 'themeSwitchToDark' : 'themeSwitchToLight'));
         }
     },
@@ -3252,7 +1603,7 @@ window.PortalUI = {
         document.getElementById('authHeading').textContent = this.text(
             user ? 'accountSettings' : (this.authMode === 'signup' ? 'createAccount' : 'signIn')
         );
-        this.applyTheme(this.storage.get('settings', {}).theme || 'dark', this.storage, false);
+        this.applyTheme(this.storage.get('settings', {}).theme, this.storage, false);
         if (!user) {
             document.getElementById('authSubmit').textContent = this.text(
                 this.authMode === 'signup' ? 'createAccount' : 'signIn'
@@ -3305,6 +1656,14 @@ window.PortalUI = {
 
     setPage(tab) {
         this.currentTab = tab;
+        if (tab === 'exams' && PortalBackend.user && !this.examResultsRefresh) {
+            this.examResultsRefresh = Promise.all([
+                PortalBackend.loadExamResults({ refreshLanguage: false }),
+                PortalBackend.isAdmin() ? PortalBackend.loadOwnerExamResults() : null
+            ])
+                .catch(error => console.error('Exam result refresh failed:', error))
+                .finally(() => { this.examResultsRefresh = null; });
+        }
         if (tab === 'community' && this.chatNeedsInitialScroll) {
             window.requestAnimationFrame(() => {
                 if (this.currentTab !== 'community' || !this.chatNeedsInitialScroll) return;
@@ -3407,6 +1766,46 @@ window.PortalUI = {
         document.getElementById('showExamForm')?.addEventListener('click', () => this.openNewExamForm());
         document.getElementById('cancelExamButton')?.addEventListener('click', () => this.closeExamForm());
         document.getElementById('publishExamButton')?.addEventListener('click', () => this.publishExam());
+        document.getElementById('addEssayQuestion').addEventListener('click', () => {
+            const editor = document.getElementById('examJsonText');
+            const prompt = document.getElementById('newEssayPrompt');
+            const message = document.getElementById('examFormMessage');
+            if (!prompt.value.trim()) return;
+            try {
+                const exam = editor.value.trim() ? JSON.parse(editor.value) : { title: '', questions: [] };
+                if (!Array.isArray(exam?.questions)) throw new Error();
+                exam.questions.push({ type: 'essay', text: prompt.value.trim() });
+                editor.value = JSON.stringify(exam, null, 2);
+                prompt.value = '';
+                this.showFormMessage(message, this.text('essayQuestionAdded'), 'success');
+            } catch {
+                this.showFormMessage(message, this.text('invalidExamFile'), 'error');
+            }
+        });
+        document.getElementById('attachExamImage').addEventListener('click', async event => {
+            const button = event.currentTarget;
+            const editor = document.getElementById('examJsonText');
+            const fileInput = document.getElementById('examImageFile');
+            const source = editor.value;
+            const questionNumber = Number(document.getElementById('examImageQuestion').value);
+            const message = document.getElementById('examFormMessage');
+            button.disabled = true;
+            try {
+                const exam = JSON.parse(source);
+                const question = exam.questions?.[questionNumber - 1];
+                if (!question || !fileInput.files[0]) throw new Error(this.text('chooseExamImage'));
+                const image = await StudyImages.read(fileInput.files[0]);
+                if (editor.value !== source) throw new Error(this.text('examChanged'));
+                question.image = image;
+                editor.value = JSON.stringify(exam, null, 2);
+                fileInput.value = '';
+                this.showFormMessage(message, this.text('examImageAttached'), 'success');
+            } catch (error) {
+                this.showFormMessage(message, error instanceof SyntaxError ? this.text('invalidExamFile') : error.message, 'error');
+            } finally {
+                button.disabled = false;
+            }
+        });
         document.getElementById('examJsonInput')?.addEventListener('change', async event => {
             const file = event.target.files[0];
             if (file) document.getElementById('examJsonText').value = await file.text();
@@ -3462,12 +1861,12 @@ window.PortalUI = {
             return;
         }
         if (!jsonText) {
-            message.textContent = this.text('chooseExamFile');
+            message.textContent     = this.text('chooseExamFile');
             return;
         }
         try {
             const exam = JSON.parse(jsonText);
-            if (!window.quizEngine.isValidQuiz(exam)) {
+            if (!window.quizEngine.isValidQuiz(exam) || !exam.title.trim()) {
                 throw new Error(this.text('invalidExamFile'));
             }
             const dueValue = document.getElementById('examDueDateInput').value;
@@ -3770,20 +2169,100 @@ window.PortalUI = {
         });
     },
 
-    openVideo(video) {
+    connectVideoPlayer() {
+        const frame = document.getElementById('videoPlayer');
+        if (!frame || this.youtubePlayer) return;
+        if (window.YT?.Player) {
+            this.youtubePlayer = new window.YT.Player(frame, {
+                events: {
+                    onReady: event => {
+                        if (this.youtubePlayer !== event.target) return;
+                        this.videoPlayerReady = true;
+                        window.videoNotes?.setDuration(event.target.getDuration());
+                    },
+                    onStateChange: event => {
+                        if (this.youtubePlayer !== event.target || !this.videoPlayerReady) return;
+                        window.videoNotes?.setDuration(event.target.getDuration());
+                    },
+                    onError: event => {
+                        if (this.youtubePlayer !== event.target) return;
+                        this.videoPlayerReady = false;
+                        window.videoNotes?.setDuration(0);
+                        this.showVideoPlaybackError(event.data === 153 ? 'videoReferrerRequired' : 'videoEmbedUnavailable');
+                    }
+                }
+            });
+            return;
+        }
+
+        // The iframe plays on its own while YouTube loads its timestamp controls.
+        if (document.getElementById('youtubePlayerApi')) return;
+        const script = document.createElement('script');
+        script.id = 'youtubePlayerApi';
+        script.src = 'https://www.youtube.com/iframe_api';
+        window.onYouTubeIframeAPIReady = () => this.connectVideoPlayer();
+        script.onerror = () => script.remove();
+        document.head.appendChild(script);
+    },
+
+    showVideoPlaybackError(key) {
+        const message = document.getElementById('videoPlaybackError');
+        message.textContent = key ? this.text(key) : '';
+        message.classList.toggle('hidden', !key);
+    },
+
+    getVideoTimestamp() {
+        if (!this.videoPlayerReady) return null;
+        const seconds = this.youtubePlayer.getCurrentTime();
+        return Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : null;
+    },
+
+    removeVideoPlayer() {
+        this.videoPlayerReady = false;
+        window.videoNotes?.setDuration(0);
+        this.youtubePlayer?.destroy();
+        this.youtubePlayer = null;
+        document.getElementById('videoPlayer')?.remove();
+    },
+
+    openVideo(video, seconds = 0) {
         const modal = document.getElementById('videoModal');
-        const player = document.getElementById('videoPlayer');
-        const origin = ['http:', 'https:'].includes(window.location.protocol)
-            ? `&origin=${encodeURIComponent(window.location.origin)}`
-            : '';
-        player.src = `https://www.youtube.com/embed/${encodeURIComponent(video.videoId)}?autoplay=1${origin}`;
-        document.getElementById('videoModalTitle').textContent = video.title;
+        const start = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+        const videoId = encodeURIComponent(video.videoId);
+        const sameVideo = this.currentVideo?.videoId === video.videoId && this.currentVideo?.id === video.id;
         const youtubeLink = document.getElementById('watchOnYoutube');
-        youtubeLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`;
+        youtubeLink.href = `https://www.youtube.com/watch?v=${videoId}${start ? '&t=' + start : ''}`;
+        if (sameVideo && this.videoPlayerReady) {
+            this.youtubePlayer.seekTo(start, true);
+            return;
+        }
+
+        this.removeVideoPlayer();
+        this.currentVideo = video;
+        const template = document.getElementById('videoPlayerTemplate');
+        const frame = document.importNode(template.content.firstElementChild, false);
+        frame.title = this.text('youtubePlayer');
+        const parameters = new URLSearchParams({ autoplay: '1', enablejsapi: '1', playsinline: '1' });
+        if (start) parameters.set('start', String(start));
+        if (['http:', 'https:'].includes(window.location.protocol)) {
+            parameters.set('origin', window.location.origin);
+        }
+        this.showVideoPlaybackError('');
+        if (parameters.has('origin')) {
+            frame.src = 'https://www.youtube.com/embed/' + videoId + '?' + parameters;
+            template.after(frame);
+        } else {
+            this.showVideoPlaybackError('videoReferrerRequired');
+        }
+        document.getElementById('videoModalTitle').textContent = video.title;
         modal.classList.remove('hidden');
-        modal.querySelector('.video-modal-close').focus();
+        if (!sameVideo) {
+            window.videoNotes?.showVideo(video);
+            modal.querySelector('.video-modal-close').focus();
+        }
+        this.connectVideoPlayer();
         const watched = this.storage.get('watchedVideos', []);
-        if (!watched.includes(video.id)) {
+        if (video.id && !watched.includes(video.id)) {
             watched.push(video.id);
             this.storage.set('watchedVideos', watched);
             this.updateDashboard();
@@ -3794,7 +2273,9 @@ window.PortalUI = {
         const modal = document.getElementById('videoModal');
         const close = () => {
             modal.classList.add('hidden');
-            document.getElementById('videoPlayer').src = '';
+            this.removeVideoPlayer();
+            this.currentVideo = null;
+            window.videoNotes?.showVideo(null);
         };
         document.getElementById('closeVideoModal')?.addEventListener('click', close);
         modal?.addEventListener('click', event => {
@@ -3951,7 +2432,9 @@ window.PortalUI = {
     setOwnerExamResults(results, profiles = []) {
         this.ownerExamResults = Array.isArray(results) ? results : [];
         this.ownerLearnerProfiles = Array.isArray(profiles) ? profiles : [];
-        this.selectedOwnerLearnerId = null;
+        if (!this.ownerLearnerProfiles.some(profile => profile.id === this.selectedOwnerLearnerId)) {
+            this.selectedOwnerLearnerId = null;
+        }
         this.renderOwnerLearners();
     },
 
@@ -3981,7 +2464,10 @@ window.PortalUI = {
                 name: result.display_name || result.student_name || this.text('guest'),
                 scores: []
             };
-            learner.scores.push(Number(result.score) || 0);
+            learner.attemptCount = (learner.attemptCount || 0) + 1;
+            if ((result.essay_answers || []).length === Object.keys(result.essay_grades || {}).length) {
+                learner.scores.push(Number(result.score) || 0);
+            }
             learners.set(result.user_id, learner);
         });
         const summaries = [...learners.values()].map(learner => ({
@@ -4009,7 +2495,7 @@ window.PortalUI = {
             const name = document.createElement('strong');
             name.textContent = learner.name;
             const attempts = document.createElement('small');
-            attempts.textContent = this.text('attemptCount', { count: String(learner.scores.length) });
+            attempts.textContent = this.text('attemptCount', { count: String(learner.attemptCount || 0) });
             details.append(name, attempts);
             const average = document.createElement('b');
             average.textContent = learner.average === null ? this.text('noAverageYet') : `${new Intl.NumberFormat(
@@ -4071,8 +2557,39 @@ window.PortalUI = {
                 { dateStyle: 'medium' }
             ).format(parsedDate);
             const score = document.createElement('b');
-            score.textContent = `${result.score}%`;
+            const essays = result.essay_answers || [];
+            const grades = result.essay_grades || {};
+            score.textContent = essays.length > Object.keys(grades).length ? this.text('essayPending') : result.score + '%';
             row.append(title, date, score);
+            essays.forEach(essay => {
+                const review = document.createElement('section');
+                review.className = 'exam-essay-review';
+                const prompt = document.createElement('strong');
+                prompt.textContent = essay.prompt;
+                const answer = document.createElement('p');
+                answer.dir = 'auto';
+                answer.textContent = essay.answer || this.text('noAnswer');
+                const actions = document.createElement('div');
+                actions.className = 'exam-essay-actions';
+                const status = document.createElement('span');
+                status.setAttribute('role', 'status');
+                status.textContent = grades[essay.index] === undefined ? this.text('essayUngraded')
+                    : this.text(grades[essay.index] ? 'essayMarkedRight' : 'essayMarkedWrong');
+                const buttons = [true, false].map(correct => this.createAdminButton(
+                    correct ? 'essayRight' : 'essayWrong', async () => {
+                        buttons.forEach(button => { button.disabled = true; });
+                        try {
+                            await PortalBackend.gradeExamEssay(result.id, essay.index, correct);
+                            await PortalBackend.loadOwnerExamResults();
+                        } catch (error) {
+                            status.textContent = error.message;
+                            buttons.forEach(button => { button.disabled = false; });
+                        }
+                    }));
+                actions.append(...buttons, status);
+                review.append(prompt, answer, actions);
+                row.appendChild(review);
+            });
             rows.appendChild(row);
         });
         history.appendChild(rows);
@@ -4105,7 +2622,7 @@ window.PortalUI = {
                     { dateStyle: 'medium' }
                 ).format(parsedDate);
             const score = document.createElement('b');
-            score.textContent = `${result.score}%`;
+            score.textContent = result.pending ? this.text('essayPending') : result.score + '%';
             row.append(title, date, score);
             container.appendChild(row);
         });
@@ -4944,7 +3461,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Update dropdowns when subjects change
     subjectsManager.onSubjectsChanged = updateSubjectDropdowns;
 
-    // ...existing code...
 
     // Language selection
     const lang = storage.get('language', 'ar');
@@ -4957,6 +3473,7 @@ document.addEventListener('DOMContentLoaded', () => {
     FilesManager.init(storage);
     PortalUI.init(storage);
     window.studyTools = new window.StudyToolsManager(storage);
+    window.videoNotes = new window.VideoNotes(storage);
 
     // Now update language UI
     updateLanguageUI(lang);

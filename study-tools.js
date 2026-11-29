@@ -1,14 +1,54 @@
+window.StudyImages = {
+    isValid(source) {
+        return typeof source === 'string' && source.length <= 150000
+            && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/]+=*$/i.test(source);
+    },
+
+    async read(file) {
+        if (!file) return null;
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12000000) {
+            throw new Error(PortalUI.text('imageAttachmentError'));
+        }
+        const url = URL.createObjectURL(file);
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            const scale = Math.min(1, 1100 / Math.max(image.width, image.height));
+            canvas.width = Math.max(1, Math.round(image.width * scale));
+            canvas.height = Math.max(1, Math.round(image.height * scale));
+            canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+            for (const quality of [.85, .65, .45, .25]) {
+                const source = canvas.toDataURL('image/webp', quality);
+                if (this.isValid(source)) return source;
+            }
+            throw new Error('Image too large');
+        } catch {
+            throw new Error(PortalUI.text('imageAttachmentError'));
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    },
+
+    render(container, source, alt = '') {
+        const oldImage = container.querySelector('.study-attachment');
+        oldImage?.remove();
+        if (!this.isValid(source)) return;
+        const image = document.createElement('img');
+        image.className = 'study-attachment';
+        image.src = source;
+        image.alt = alt;
+        container.appendChild(image);
+    }
+};
+
 window.StudyToolsManager = class StudyToolsManager {
     constructor(storage) {
         this.storage = storage;
         this.tasks = storage.get('studyTasks', []);
         this.tasks = Array.isArray(this.tasks)
             ? this.tasks.filter(task => task && typeof task.title === 'string') : [];
-        this.decks = storage.get('flashcardDecks', []);
-        this.decks = Array.isArray(this.decks)
-            ? this.decks.filter(deck => deck && typeof deck.title === 'string')
-                .map(deck => ({ ...deck, cards: Array.isArray(deck.cards) ? deck.cards : [] }))
-            : [];
         const storedSettings = storage.get('focusSettings', {});
         const savedSettings = storedSettings && typeof storedSettings === 'object' ? storedSettings : {};
         this.settings = {
@@ -29,13 +69,12 @@ window.StudyToolsManager = class StudyToolsManager {
         this.nextPromptAt = this.settings.promptInterval * 60;
         this.pendingPrompt = false;
         this.dirtyForms = new Set();
-        this.selectedDeckId = this.decks[0]?.id || '';
         this.promptCard = null;
         this.resumeAfterPrompt = false;
         this.timer = null;
         this.bindEvents();
         this.renderTasks();
-        this.renderDecks();
+        this.reloadDecks();
         this.renderFocusSettings();
         this.updateTimerDisplay();
         this.renderProgress();
@@ -48,6 +87,33 @@ window.StudyToolsManager = class StudyToolsManager {
     makeId() {
         return window.crypto?.randomUUID?.()
             || `study-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+
+    reloadDecks(scopeChanged = false) {
+        const decks = this.storage.get('flashcardDecks', []);
+        this.decks = Array.isArray(decks)
+            ? decks.filter(deck => deck && typeof deck.title === 'string')
+                .map(deck => ({ ...deck, cards: Array.isArray(deck.cards) ? deck.cards : [] }))
+            : [];
+        this.selectedDeckId = this.storage.get('selectedFlashcardDeck', '') || this.decks[0]?.id || '';
+        if (scopeChanged) {
+            document.getElementById('flashcardDeckForm').reset();
+            document.getElementById('flashcardForm').reset();
+            const prompt = document.getElementById('flashcardPrompt');
+            if (prompt.open) prompt.close();
+            this.promptCard = null;
+            this.resumeAfterPrompt = false;
+        }
+        this.renderDecks();
+    }
+
+    saveDecks() {
+        if (this.storage.set('flashcardDecks', this.decks)) return true;
+        this.reloadDecks();
+        window.PortalUI.showFormMessage(
+            document.getElementById('toolFeedback'), this.text('cardSaveFailed'), 'error'
+        );
+        return false;
     }
 
     bindEvents() {
@@ -90,24 +156,44 @@ window.StudyToolsManager = class StudyToolsManager {
             const deck = { id: this.makeId(), title: name, cards: [] };
             this.decks.unshift(deck);
             this.selectedDeckId = deck.id;
-            this.storage.set('flashcardDecks', this.decks);
+            if (!this.saveDecks()) return;
+            this.storage.set('selectedFlashcardDeck', deck.id);
             event.currentTarget.reset();
             this.renderDecks();
         });
         document.getElementById('flashcardDeckSelect').addEventListener('change', event => {
             this.selectedDeckId = event.currentTarget.value;
+            this.storage.set('selectedFlashcardDeck', this.selectedDeckId);
             this.renderCards();
         });
-        document.getElementById('flashcardForm').addEventListener('submit', event => {
+        document.getElementById('flashcardForm').addEventListener('submit', async event => {
             event.preventDefault();
             const deck = this.decks.find(item => item.id === this.selectedDeckId);
             if (!deck) return;
             const front = document.getElementById('flashcardFront').value;
             const back = document.getElementById('flashcardBack').value;
-            if (!front.trim() || !back.trim()) return;
-            deck.cards.push({ id: this.makeId(), front, back, status: 'review' });
-            this.storage.set('flashcardDecks', this.decks);
-            event.currentTarget.reset();
+            const form = event.currentTarget;
+            const submit = form.querySelector('[type="submit"]');
+            if (submit.disabled) return;
+            submit.disabled = true;
+            let images;
+            try {
+                images = await Promise.all([
+                    StudyImages.read(document.getElementById('flashcardFrontImage').files[0]),
+                    StudyImages.read(document.getElementById('flashcardBackImage').files[0])
+                ]);
+            } catch (error) {
+                PortalUI.showFormMessage(document.getElementById('toolFeedback'), error.message, 'error');
+                return;
+            } finally {
+                submit.disabled = false;
+            }
+            const [frontImage, backImage] = images;
+            const currentDeck = this.decks.find(item => item.id === deck.id);
+            if (!currentDeck || !(front.trim() || frontImage) || !(back.trim() || backImage)) return;
+            currentDeck.cards.push({ id: this.makeId(), front, back, frontImage, backImage, status: 'review' });
+            if (!this.saveDecks()) return;
+            form.reset();
             this.renderCards();
             this.checkPendingPrompt();
         });
@@ -124,7 +210,7 @@ window.StudyToolsManager = class StudyToolsManager {
             } else {
                 card.status = button.dataset.cardAction === 'known' ? 'known' : 'review';
             }
-            this.storage.set('flashcardDecks', this.decks);
+            if (!this.saveDecks()) return;
             this.renderCards();
         });
         document.getElementById('reviewFlashcards').addEventListener('click', () => this.openRandomCard(false));
@@ -379,6 +465,7 @@ window.StudyToolsManager = class StudyToolsManager {
             const front = document.createElement('strong');
             front.textContent = card.front;
             questionSide.append(questionLabel, front);
+            StudyImages.render(questionSide, card.frontImage, this.text('frontImage'));
             const answerSide = document.createElement('div');
             answerSide.className = 'flashcard-side';
             const answerLabel = document.createElement('span');
@@ -387,6 +474,7 @@ window.StudyToolsManager = class StudyToolsManager {
             const back = document.createElement('p');
             back.textContent = card.back;
             answerSide.append(answerLabel, back);
+            StudyImages.render(answerSide, card.backImage, this.text('backImage'));
             const status = document.createElement('small');
             status.className = 'flashcard-status';
             status.textContent = this.text(card.status === 'known' ? 'known' : 'needsReviewStatus');
@@ -461,6 +549,8 @@ window.StudyToolsManager = class StudyToolsManager {
         if (this.isRunning) this.pauseTimer();
         document.getElementById('flashcardPromptFront').textContent = card.front;
         document.getElementById('flashcardPromptBack').textContent = card.back;
+        StudyImages.render(document.querySelector('.flashcard-prompt-question'), card.frontImage, this.text('frontImage'));
+        StudyImages.render(document.querySelector('.flashcard-prompt-response'), card.backImage, this.text('backImage'));
         document.getElementById('flashcardPromptAnswer').classList.add('hidden');
         document.getElementById('flashcardPromptReveal').classList.remove('hidden');
         document.getElementById('flashcardPrompt').showModal();
@@ -472,7 +562,7 @@ window.StudyToolsManager = class StudyToolsManager {
         const card = this.findCard(this.promptCard.id);
         if (card) {
             card.status = status;
-            this.storage.set('flashcardDecks', this.decks);
+            if (!this.saveDecks()) return;
         }
         const isScheduled = this.promptCard.isScheduled;
         this.promptCard = null;

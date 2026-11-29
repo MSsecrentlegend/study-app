@@ -12,6 +12,9 @@ window.PortalBackend = {
     configured: false,
     suppressProgressSync: false,
     progressSyncTimer: null,
+    progressReadyFor: null,
+    progressUpload: null,
+    personalToolKeys: ['flashcardDecks', 'selectedFlashcardDeck', 'videoNotes'],
     chatPollTimer: null,
     announcementPollTimer: null,
     sessionUpdateId: 0,
@@ -84,6 +87,11 @@ window.PortalBackend = {
         }
         this.user = nextUser;
         this.storage.setUserScope(this.user?.id);
+        if (userChanged) {
+            this.progressReadyFor = null;
+            window.studyTools?.reloadDecks(true);
+            window.videoNotes?.refresh();
+        }
         this.profile = null;
         if (this.user) {
             const [coreProfile, customProfile] = await Promise.all([
@@ -286,6 +294,13 @@ window.PortalBackend = {
             && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.examId)
             ? result.examId
             : null;
+        if (result.essays?.length) {
+            const { data, error } = await this.client.rpc('submit_written_exam', {
+                p_exam_id: examId, p_attempt_id: result.attemptId, p_answers: result.answers
+            });
+            if (error) throw error;
+            return data;
+        }
         const { data, error } = await this.client.from('exam_results').insert({
             attempt_id: result.attemptId,
             user_id: this.user.id,
@@ -301,13 +316,22 @@ window.PortalBackend = {
         return data;
     },
 
-    async loadExamResults() {
+    async gradeExamEssay(resultId, index, correct) {
+        const { error } = await this.client.rpc('grade_exam_essay', {
+            p_result_id: resultId, p_question_index: index, p_correct: correct
+        });
+        if (error) throw error;
+    },
+
+    async loadExamResults({ refreshLanguage = true } = {}) {
         if (!this.user) return;
+        const userId = this.user.id;
         const { data, error } = await this.client.from('exam_results')
-            .select('id,attempt_id,student_name,quiz_title,score,correct_count,total_questions,created_at')
-            .eq('user_id', this.user.id)
+            .select('*')
+            .eq('user_id', userId)
             .order('created_at', { ascending: true });
         if (error) throw error;
+        if (this.user?.id !== userId) return;
 
         const results = this.storage.get('quizResults', []);
         const resultIndexes = new Map(results.map((result, index) => [result.attemptId, index]));
@@ -319,7 +343,8 @@ window.PortalBackend = {
                 score: row.score,
                 correctCount: row.correct_count,
                 totalQuestions: row.total_questions,
-                date: row.created_at
+                date: row.created_at,
+                pending: (row.essay_answers || []).length > Object.keys(row.essay_grades || {}).length
             };
             const index = resultIndexes.get(result.attemptId);
             if (index === undefined) {
@@ -330,7 +355,11 @@ window.PortalBackend = {
             }
         });
         this.storage.set('quizResults', results);
-        this.ui.refreshAfterSync();
+        if (refreshLanguage) this.ui.refreshAfterSync();
+        else {
+            this.ui.renderExamResults();
+            this.ui.updateDashboard();
+        }
     },
 
     async loadOwnerExamResults() {
@@ -343,7 +372,7 @@ window.PortalBackend = {
         const results = [];
         for (let from = 0; ; from += pageSize) {
             const { data, error } = await this.client.from('exam_results')
-                .select('user_id,student_name,quiz_title,score,created_at')
+                .select('*')
                 .order('created_at', { ascending: false })
                 .range(from, from + pageSize - 1);
             if (error) throw error;
@@ -378,11 +407,18 @@ window.PortalBackend = {
     },
 
     async loadProgress() {
+        const userId = this.user.id;
+        const sessionUpdateId = this.sessionUpdateId;
+        this.progressReadyFor = null;
+        // Finish an older write before taking the snapshot that will restore this session.
+        if (this.progressUpload) await this.progressUpload.catch(() => {});
+        if (sessionUpdateId !== this.sessionUpdateId) return;
         const { data, error } = await this.client
             .from('user_progress')
             .select('data')
-            .eq('user_id', this.user.id)
+            .eq('user_id', userId)
             .maybeSingle();
+        if (sessionUpdateId !== this.sessionUpdateId) return;
         if (error) {
             this.ui.showBackendError(error.message);
             return;
@@ -392,18 +428,39 @@ window.PortalBackend = {
         const remoteData = Object.fromEntries(
             Object.entries(data?.data || {}).filter(([key]) => !excludedKeys.has(key))
         );
+        let hasLocalEdits = false;
+        for (const key of this.personalToolKeys) {
+            const saved = this.storage.get(key);
+            // Keep edits saved just before refresh and upgrade older device-only data.
+            if (saved !== null && (localStorage.getItem(this.pendingToolKey(key)) || !(key in remoteData))) {
+                remoteData[key] = saved;
+                hasLocalEdits = true;
+            }
+        }
         this.suppressProgressSync = true;
         try {
             this.storage.replaceAll(remoteData);
         } finally {
             this.suppressProgressSync = false;
         }
-        await this.saveProgress(remoteData);
+        this.progressReadyFor = userId;
+        window.studyTools?.reloadDecks();
+        window.videoNotes?.refresh();
         this.ui.refreshAfterSync();
+        if (hasLocalEdits) this.scheduleProgressSync();
     },
 
-    scheduleProgressSync() {
+    pendingToolKey(key) {
+        // Keep sync bookkeeping outside the account's exported progress data.
+        return 'pending:' + this.storage.getStorageKey(key);
+    },
+
+    scheduleProgressSync(changedKey) {
         if (!this.configured || !this.user || this.suppressProgressSync) return;
+        if (this.personalToolKeys.includes(changedKey)) {
+            localStorage.setItem(this.pendingToolKey(changedKey), '1');
+        }
+        if (this.progressReadyFor !== this.user.id) return;
         window.clearTimeout(this.progressSyncTimer);
         this.progressSyncTimer = window.setTimeout(() => {
             this.syncProgress().catch(error => {
@@ -414,14 +471,30 @@ window.PortalBackend = {
     },
 
     async syncProgress() {
-        if (!this.user) return;
+        const userId = this.user?.id;
+        if (!userId || this.progressReadyFor !== userId) return;
+        if (this.progressUpload) {
+            this.scheduleProgressSync();
+            return;
+        }
         const excludedKeys = new Set(['videos', 'exams', 'files', 'profileName']);
         const data = Object.fromEntries(
             this.storage.getAllKeys()
                 .filter(key => !excludedKeys.has(key))
                 .map(key => [key, this.storage.get(key)])
         );
-        await this.saveProgress(data);
+        this.progressUpload = this.saveProgress(data);
+        try {
+            await this.progressUpload;
+            if (this.user?.id !== userId) return;
+            for (const key of this.personalToolKeys) {
+                if (JSON.stringify(this.storage.get(key)) === JSON.stringify(data[key])) {
+                    localStorage.removeItem(this.pendingToolKey(key));
+                }
+            }
+        } finally {
+            this.progressUpload = null;
+        }
     },
 
     async saveProgress(data) {
