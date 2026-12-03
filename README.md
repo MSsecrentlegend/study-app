@@ -44,6 +44,11 @@ The platform owner is assigned explicitly by the project owner using the account
 - **Profile:** manage account details and choose English or Arabic in Settings.
 - **Settings:** new accounts start in dark mode and Arabic; change either preference at any time.
 
+## Future updates
+
+- **Study tasks layout.** Put the active study session or next task at the top of **Tools → Study tasks**. Move completed tasks into an expandable list.
+- **Edit task.** Let students rename or reschedule an existing study task.
+
 ## Deployment notes
 
 Host the static app files on a web host that serves `index.html`, `script.js`, `style.css`, `portal-backend.js`, and `supabase-config.js`. Add the deployed origin to Supabase Auth's allowed site and redirect URLs. Keep the Supabase anon/public key in the browser config; the schema's row-level security policies must remain enabled.
