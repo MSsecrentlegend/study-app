@@ -239,7 +239,7 @@ window.VideoNotes = class VideoNotes {
                 const label = note.seconds === null ? PortalUI.text('openNoteVideo') : this.formatTime(note.seconds);
                 const jump = this.button(label, () => {
                     const currentVideo = PortalUI.videos.find(video => video.videoId === note.video.videoId);
-                    PortalUI.openVideo(currentVideo || note.video, note.seconds ?? 0);
+                    PortalUI.openVideo(currentVideo || note.video, note.seconds ?? undefined);
                 });
                 if (note.seconds !== null) {
                     jump.dir = 'ltr';
@@ -270,6 +270,8 @@ window.VideoNotes = class VideoNotes {
                     this.refresh();
                 }));
             }
+            actions.appendChild(this.button(PortalUI.text('turnNoteIntoFlashcard'),
+                () => window.studyTools.prepareNoteFlashcard(note)));
             row.appendChild(text);
             StudyImages.render(row, note.image, PortalUI.text('noteImage'));
             row.appendChild(actions);

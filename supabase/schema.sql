@@ -522,3 +522,95 @@ drop policy if exists "Users can delete their own profile pictures" on storage.o
 create policy "Users can delete their own profile pictures"
     on storage.objects for delete to authenticated
     using (bucket_id = 'profile-avatars' and split_part(name, '/', 1) = (select auth.uid())::text);
+
+-- Weekly focus rankings expose an alias and aggregate only for learners who join.
+create table if not exists public.focus_leaderboard_members (
+    user_id uuid primary key references public.profiles (id) on delete cascade,
+    alias text not null default upper(left(replace(gen_random_uuid()::text, '-', ''), 8))
+);
+
+alter table public.focus_leaderboard_members
+    add column if not exists share_display_name boolean not null default false;
+
+alter table public.focus_leaderboard_members enable row level security;
+revoke all on public.focus_leaderboard_members from public, anon, authenticated;
+
+create or replace function public.set_focus_leaderboard_membership(p_join boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    learner uuid := auth.uid();
+begin
+    if learner is null then
+        raise exception 'Authentication required' using errcode = '42501';
+    end if;
+    if p_join then
+        insert into public.focus_leaderboard_members (user_id, share_display_name)
+        values (learner, true)
+        on conflict (user_id) do update set share_display_name = true;
+    else
+        delete from public.focus_leaderboard_members where user_id = learner;
+    end if;
+end;
+$$;
+
+create or replace function public.get_focus_leaderboard()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    with bounds as (
+        select date_trunc('week', now() at time zone 'UTC')::date as first_day,
+               (now() at time zone 'UTC')::date as today
+    ), scores as (
+        select member.alias, profile.display_name, member.user_id = auth.uid() as mine,
+               round(sum(day_total.minutes))::integer as minutes
+        from public.focus_leaderboard_members member
+        join public.user_progress progress on progress.user_id = member.user_id
+        join public.profiles profile on profile.id = member.user_id
+        cross join bounds
+        cross join lateral jsonb_each(
+            case when jsonb_typeof(progress.data -> 'dailySessions') = 'object'
+                 then progress.data -> 'dailySessions' else '{}'::jsonb end
+        ) day
+        cross join lateral (
+            select least(1440, coalesce(sum(
+                case when value ~ '^[0-9]{1,6}([.][0-9]{1,6})?$' then value::numeric else 0 end
+            ), 0)) as minutes
+            from jsonb_each_text(
+                case when jsonb_typeof(day.value) = 'object' then day.value
+                     else jsonb_build_object('total', day.value) end
+            )
+        ) day_total
+        where auth.uid() is not null
+          and member.share_display_name
+          and day.key between bounds.first_day::text and bounds.today::text
+        group by member.user_id, member.alias, profile.display_name
+        having round(sum(day_total.minutes)) > 0
+    ), ranked as (
+        select *, rank() over (order by minutes desc) as place
+        from scores
+    ), visible as (
+        select display_name, mine, minutes, place
+        from ranked
+        order by minutes desc, alias
+        limit 10
+    )
+    select jsonb_build_object(
+        'joined', exists(
+            select 1 from public.focus_leaderboard_members
+            where user_id = auth.uid() and share_display_name
+        ),
+        'rows', coalesce((select jsonb_agg(visible order by place, display_name) from visible), '[]'::jsonb),
+        'my_place', (select place from ranked where mine),
+        'my_minutes', (select minutes from ranked where mine)
+    );
+$$;
+
+revoke all on function public.set_focus_leaderboard_membership(boolean), public.get_focus_leaderboard() from public, anon;
+grant execute on function public.set_focus_leaderboard_membership(boolean), public.get_focus_leaderboard() to authenticated;

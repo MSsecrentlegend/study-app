@@ -26,6 +26,11 @@
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg>
                     <span id="notificationBadge" class="notification-badge hidden">0</span>
                 </button>
+                <button class="tab-btn sidebar-account" type="button" data-tab="profile" title="Profile" data-i18n-title="profile" aria-label="Open profile" data-i18n-aria-label="profile">
+                    <span class="account-avatar" id="sidebarAvatar"><span id="sidebarAvatarInitial">L</span><img id="sidebarAvatarImage" class="hidden" alt=""></span>
+                    <span class="account-summary"><strong id="sidebarUserName">Guest learner</strong><small id="sidebarAccountState" data-i18n="localProgress">Progress saved on this device</small></span>
+                    <span class="profile-link-icon" aria-hidden="true">↗</span>
+                </button>
             </div>
         </header>
         <div id="announcementToasts" class="announcement-toast-region" aria-live="polite" aria-label="Announcements" data-i18n-aria-label="announcements"></div>
@@ -34,21 +39,14 @@
             <aside class="app-sidebar">
                 <div class="sidebar-label" data-i18n="workspace">WORKSPACE</div>
                 <nav class="tab-navigation" aria-label="Main navigation" data-i18n-aria-label="mainNavigation">
-                    <button class="tab-btn active" data-tab="dashboard" title="Dashboard" data-i18n-title="dashboard"><span class="nav-icon">⌂</span><span data-i18n="dashboard">Dashboard</span></button>
-                    <button class="tab-btn" data-tab="community" title="Community" data-i18n-title="community"><span class="nav-icon">◎</span><span data-i18n="community">Community</span></button>
-                    <button class="tab-btn" data-tab="videos" title="Videos" data-i18n-title="videos"><span class="nav-icon">▷</span><span data-i18n="videos">Videos</span></button>
-                    <button class="tab-btn" data-tab="exams" title="Exams" data-i18n-title="exams"><span class="nav-icon">▤</span><span data-i18n="exams">Exams</span></button>
-                    <button class="tab-btn" data-tab="files" title="Files" data-i18n-title="files"><span class="nav-icon">▱</span><span data-i18n="files">Files</span></button>
-                    <button class="tab-btn" data-tab="tools" title="Tools" data-i18n-title="tools"><span class="nav-icon">✦</span><span data-i18n="tools">Tools</span></button>
+                    <button class="tab-btn" data-tab="videos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7v16H3z M14 4h7v16h-7z"/></svg><span data-i18n="library">Library</span></button>
+                    <button class="tab-btn" data-tab="exams"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 5h12v16H6z M9 3h6v4H9z"/></svg><span data-i18n="exams">Exams</span></button>
+                    <button class="tab-btn active" data-tab="dashboard"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8 M5 10v11h14V10 M10 21v-7h4v7"/></svg><span data-i18n="home">Home</span></button>
+                    <button class="tab-btn" data-tab="tools"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M7 7l2 2 M15 15l2 2 M7 17l2-2 M15 9l2-2 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span data-i18n="tools">Tools</span></button>
+                    <button class="tab-btn" data-tab="community"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h16v12H8l-5 4v-4H2z M20 9h2v12l-4-3"/></svg><span data-i18n="community">Community</span></button>
+                    <button hidden class="tab-btn files-route" data-tab="files" data-i18n="files">Files</button>
                 </nav>
-                <div class="sidebar-bottom-controls">
-                    <button class="sidebar-settings-button" id="settingsToggle" type="button"><span class="nav-icon">⚙</span><span data-i18n="settings">Settings</span></button>
-                </div>
-                <button class="tab-btn sidebar-account" type="button" data-tab="profile" title="Profile" data-i18n-title="profile" aria-label="Open profile" data-i18n-aria-label="profile">
-                    <span class="account-avatar" id="sidebarAvatar"><span id="sidebarAvatarInitial">L</span><img id="sidebarAvatarImage" class="hidden" alt=""></span>
-                    <span class="account-summary"><strong id="sidebarUserName">Guest learner</strong><small id="sidebarAccountState" data-i18n="localProgress">Progress saved on this device</small></span>
-                    <span class="profile-link-icon" aria-hidden="true">↗</span>
-                </button>
+                <section id="sidebarActivity" aria-labelledby="sidebarActivityTitle"><h2 id="sidebarActivityTitle" data-i18n="studyProgress">Study progress</h2></section>
             </aside>
 
             <div class="tab-content">
@@ -102,10 +100,24 @@
                         </div>
                         <p class="chat-note" data-i18n="communitySetupNote">Live chat is unavailable until shared backend credentials are configured.</p>
                     </div>
-                </section>
+                                        <article class="dashboard-panel announcement-panel">
+                            <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="fromTheOwner">FROM THE OWNER</p><h3 data-i18n="announcements">Announcements</h3></div><button id="showAnnouncementForm" class="btn btn-primary hidden" type="button" data-i18n="newAnnouncement">New announcement</button></div>
+                            <form id="announcementForm" class="admin-content-form hidden">
+                                <label class="sr-only" for="announcementTitle" data-i18n="announcementTitle">Announcement title</label>
+                                <input id="announcementTitle" type="text" maxlength="120" required data-i18n-placeholder="announcementTitle">
+                                <label class="sr-only" for="announcementBody" data-i18n="announcementMessage">Announcement message</label>
+                                <textarea id="announcementBody" rows="3" maxlength="2000" required data-i18n-placeholder="announcementMessage"></textarea>
+                                <div class="form-actions"><button id="publishAnnouncement" class="btn btn-primary" type="submit" data-i18n="publishAnnouncement">Publish</button><button id="cancelAnnouncement" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button></div>
+                            </form>
+                            <p id="announcementFeedback" class="form-message" role="status"></p>
+                            <div id="announcementsList" class="announcement-list"><p class="empty-inline" data-i18n="noAnnouncements">No announcements yet.</p></div>
+                        </article>
+</section>
 
                 <section id="profile" class="tab-pane">
-                    <div class="section-heading"><div><p class="page-eyebrow" data-i18n="yourAccount">YOUR ACCOUNT</p><h2 data-i18n="profile">Profile</h2><p data-i18n="profileIntro">Manage your account and keep your learning in sync.</p></div></div>
+                    <div class="section-heading"><div><p class="page-eyebrow" data-i18n="yourAccount">YOUR ACCOUNT</p><h2 data-i18n="profile">Profile</h2><p data-i18n="profileIntro">Manage your account and keep your learning in sync.</p></div><div class="sidebar-bottom-controls">
+                    <button class="sidebar-settings-button" id="settingsToggle" type="button"><span class="nav-icon">⚙</span><span data-i18n="settings">Settings</span></button>
+                </div></div>
                     <div class="profile-layout">
                         <div class="profile-card profile-summary-card"><div class="profile-avatar" id="profileAvatar"><span id="profileAvatarInitial">L</span><img id="profileAvatarImage" class="hidden" alt=""></div><h3 id="profileDisplayName">Guest learner</h3><p id="profileEmail">Not signed in</p><p id="profileBioDisplay" class="profile-bio hidden"></p><span class="sync-status" id="syncStatus"><span></span><span data-i18n="deviceOnly">Device-only mode</span></span></div>
                         <div class="profile-card auth-card">
@@ -137,7 +149,7 @@
                 <!-- Quiz Tab -->
                 <section id="exams" class="tab-pane">
                     <div class="quiz-container">
-                        <div class="exam-intro-card"><div class="exam-intro-header"><div><p class="page-eyebrow" data-i18n="knowledgeCheck">KNOWLEDGE CHECK</p><h2 data-i18n="exams">Exams</h2><p data-i18n="examIntro">Choose an exam and take it one question at a time.</p></div><button id="showExamForm" class="btn btn-primary hidden" type="button" data-i18n="publishExam">Publish exam</button></div><div id="examCatalog" class="exam-catalog"></div></div>
+                        <div class="exam-intro-card"><div class="exam-intro-header"><div><p class="page-eyebrow" data-i18n="knowledgeCheck">KNOWLEDGE CHECK</p><h2 data-i18n="exams">Exams</h2><p data-i18n="examIntro">Choose an exam and take it one question at a time.</p></div><button id="showExamForm" class="btn btn-primary hidden" type="button" data-i18n="publishExam">Publish exam</button></div><div class="content-toolbar exam-filter"><select id="examsSubjectFilter" data-i18n-aria-label="filterBySubject"></select></div><div id="examCatalog" class="exam-catalog"></div></div>
                         <div id="examAdminForm" class="admin-content-form hidden">
                             <div class="form-grid"><label class="form-grid-wide"><span data-i18n="examJson">Exam JSON</span><input id="examJsonInput" type="file" accept=".json,application/json"><textarea id="examJsonText" rows="10" spellcheck="false" data-i18n-placeholder="examJsonPlaceholder"></textarea></label><label><span data-i18n="dueDate">Due date (optional)</span><input id="examDueDateInput" type="datetime-local"></label></div>
                             <div class="form-grid">
@@ -149,9 +161,10 @@
                             </div>
                             <div class="form-actions"><button id="publishExamButton" class="btn btn-primary" type="button" data-i18n="publishExam">Publish exam</button><button id="cancelExamButton" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button><p id="examFormMessage" class="form-message" role="status"></p></div>
                         </div>
-                        <div class="exam-history"><div class="panel-heading"><div><p class="page-eyebrow" data-i18n="yourJourney">YOUR JOURNEY</p><h3 data-i18n="pastResults">Previous results</h3></div></div><div id="examResultsList" class="exam-results-list"></div></div>
+                        <details class="exam-history exam-archive"><summary data-i18n="pastResults">Previous results</summary><div id="examResultsList" class="exam-results-list"></div></details>
                         <section id="ownerLearnerGrades" class="exam-history hidden" aria-labelledby="ownerGradesHeading">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="ownerView">OWNER VIEW</p><h3 id="ownerGradesHeading" data-i18n="learnerGrades">Learner grades</h3></div></div>
+                            <label><input id="ownerUngradedOnly" type="checkbox"> <span data-i18n="ungradedEssays">Ungraded essays only</span></label>
                             <div id="ownerLearnerList" class="exam-results-list"></div>
                             <div id="ownerLearnerHistory" class="hidden"></div>
                         </section>
@@ -238,43 +251,39 @@
                 <!-- Progress Tab -->
                 <section id="dashboard" class="tab-pane active">
                     <div class="progress-container">
-                        <div class="dashboard-welcome-card">
-                            <div><p class="page-eyebrow" data-i18n="welcomeBack">WELCOME BACK</p><h2><span data-i18n="readyForToday">Ready for today?</span> <span class="welcome-sparkle">✦</span></h2><p data-i18n="dashboardIntro">A clear view of your learning, all in one calm space.</p></div>
-                            <button class="btn btn-light" type="button" data-open-tab="videos"><span data-i18n="browseVideos">Browse videos</span><span aria-hidden="true">→</span></button>
-                        </div>
-                        <article class="dashboard-panel announcement-panel">
-                            <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="fromTheOwner">FROM THE OWNER</p><h3 data-i18n="announcements">Announcements</h3></div><button id="showAnnouncementForm" class="btn btn-primary hidden" type="button" data-i18n="newAnnouncement">New announcement</button></div>
-                            <form id="announcementForm" class="admin-content-form hidden">
-                                <label class="sr-only" for="announcementTitle" data-i18n="announcementTitle">Announcement title</label>
-                                <input id="announcementTitle" type="text" maxlength="120" required data-i18n-placeholder="announcementTitle">
-                                <label class="sr-only" for="announcementBody" data-i18n="announcementMessage">Announcement message</label>
-                                <textarea id="announcementBody" rows="3" maxlength="2000" required data-i18n-placeholder="announcementMessage"></textarea>
-                                <div class="form-actions"><button id="publishAnnouncement" class="btn btn-primary" type="submit" data-i18n="publishAnnouncement">Publish</button><button id="cancelAnnouncement" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button></div>
-                            </form>
-                            <p id="announcementFeedback" class="form-message" role="status"></p>
-                            <div id="announcementsList" class="announcement-list"><p class="empty-inline" data-i18n="noAnnouncements">No announcements yet.</p></div>
-                        </article>
+                        <section class="study-home">
+                            <div class="resume-panel" hidden>
+                                <div class="resume-copy">
+                                    <span data-i18n="lastActivity">Last activity</span>
+                                    <h2 id="resumeTitle"></h2>
+                                    <small id="resumeDetail"></small>
+                                    <button id="resumeAction" class="btn btn-primary" type="button"></button>
+                                </div>
+                            </div>
+                            <button id="homeDueExam" class="deadline-row" hidden type="button"></button>
+                            <button id="homeStudySession" class="deadline-row" type="button" hidden></button>
+                            <h2 data-i18n="subjectShelf">Subjects</h2>
+                            <div id="subjectShelf"></div>
+                        </section>
                         <div class="overview-grid">
                             <article class="overview-card"><span class="overview-icon icon-purple">▤</span><span data-i18n="examsCompleted">Exams completed</span><strong id="dashboardExams">0</strong><small data-i18n="yourCompletedExams">Your completed exams</small></article>
                             <article class="overview-card"><span class="overview-icon icon-blue">▷</span><span data-i18n="videosWatched">Videos watched</span><strong id="dashboardVideos">0</strong><small data-i18n="keepLearning">Keep learning at your pace</small></article>
                             <article class="overview-card"><span class="overview-icon icon-violet">↓</span><span data-i18n="filesDownloaded">Files downloaded</span><strong id="dashboardFiles">0</strong><small data-i18n="resourcesForLater">Resources saved for later</small></article>
                         </div>
-                        <div class="dashboard-content-grid">
-                            <article class="dashboard-panel"><div class="panel-heading"><div><p class="page-eyebrow" data-i18n="whatsNext">WHAT'S NEXT</p><h3 data-i18n="upcomingExams">Upcoming exams</h3></div><button class="text-button" type="button" data-open-tab="exams" data-i18n="viewAll">View all →</button></div><div id="upcomingExams" class="dashboard-list"><div class="empty-inline" data-i18n="noUpcomingExams">No upcoming exams yet.</div></div></article>
-                            <article class="dashboard-panel"><div class="panel-heading"><div><p class="page-eyebrow" data-i18n="freshlyAdded">FRESHLY ADDED</p><h3 data-i18n="newVideos">New videos</h3></div><button class="text-button" type="button" data-open-tab="videos" data-i18n="viewAll">View all →</button></div><div id="dashboardNewVideos" class="dashboard-list"><div class="empty-inline" data-i18n="noVideosYet">No videos have been added yet.</div></div></article>
-                        </div>
+                        <section id="homeUpdates" hidden><h2 data-i18n="latestStudyUpdates">Latest updates</h2><div id="homeUpdateList"></div></section>
                         <article id="notificationsPanel" class="dashboard-panel notification-panel"><div class="panel-heading"><div><p class="page-eyebrow" data-i18n="stayInTheLoop">STAY IN THE LOOP</p><h3 data-i18n="updatesAndMessages">Updates & messages</h3></div><div class="notification-actions"><button id="markNotificationsRead" class="text-button" type="button" data-i18n="markAllRead">Mark all read</button><button class="text-button" type="button" data-open-tab="community" data-i18n="openCommunity">Open community →</button></div></div><div id="dashboardNotifications" class="empty-inline" data-i18n="noNotifications">You’re all caught up.</div></article>
                     </div>
                 </section>
 
                 <section id="videos" class="tab-pane">
                     <div class="section-heading"><div><p class="page-eyebrow" data-i18n="watchAndLearn">WATCH & LEARN</p><h2 data-i18n="videos">Videos</h2><p data-i18n="videosIntro">Lessons and explainers, organized by subject.</p></div><button id="showVideoForm" class="btn btn-primary" type="button" data-i18n="addVideo">Add video</button></div>
+                        <div class="content-toolbar library-toolbar"><div class="library-switch"><button class="btn btn-secondary" data-open-tab="videos" aria-current=true data-i18n="videos">Videos</button><button class="btn btn-secondary" data-open-tab="files"  data-i18n="files">Files</button></div><label class="sr-only" for="videoSubjectFilter" data-i18n="filterBySubject">Filter by subject</label><input type="search" id="videosSearch" class="library-search" data-i18n-placeholder="findMaterial" data-i18n-aria-label="findMaterial" aria-label="Search by title" placeholder="Search by title"><select id="videoSubjectFilter"><option value="all" data-i18n="allSubjects">All subjects</option></select><span id="videoCount" class="content-count"></span></div>
                     <div id="videoAdminForm" class="admin-content-form hidden">
                         <div class="form-grid"><label><span data-i18n="videoTitle">Video title</span><input id="videoTitleInput" type="text" maxlength="140" data-i18n-placeholder="youtubeTitleAuto" placeholder="Fetched from YouTube" readonly required></label><label><span data-i18n="subject">Subject</span><select id="videoSubjectInput"></select></label><label class="form-grid-wide"><span data-i18n="youtubeUrl">YouTube link</span><input id="videoUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." required></label></div>
                         <p id="videoLocalNotice" class="form-hint" data-i18n="videoLocalNotice">Videos added here are saved only in this browser until shared publishing is configured.</p>
                         <div class="form-actions"><button id="saveVideoButton" class="btn btn-primary" type="button" data-i18n="saveVideo">Save video</button><button id="cancelVideoButton" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button><p id="videoFormMessage" class="form-message" role="status"></p></div>
                     </div>
-                    <div class="content-toolbar"><label class="sr-only" for="videoSubjectFilter" data-i18n="filterBySubject">Filter by subject</label><select id="videoSubjectFilter"><option value="all" data-i18n="allSubjects">All subjects</option></select><span id="videoCount" class="content-count"></span></div>
+
                     <div id="videoGrid" class="video-grid"><div class="empty-state"><div class="empty-state-icon">▷</div><h3 data-i18n="noVideosYet">No videos have been added yet.</h3><p data-i18n="videosSetupText">YouTube lessons added by your study platform will appear here.</p></div></div>
                 </section>
 
@@ -282,10 +291,12 @@
                 <section id="files" class="tab-pane">
                     <div class="files-container">
                         <div class="section-heading"><div><p class="page-eyebrow" data-i18n="resourceLibrary">RESOURCE LIBRARY</p><h2 data-i18n="files">Files</h2><p data-i18n="filesIntro">Browse, preview, and download books and study resources.</p></div><button id="showFileForm" class="btn btn-primary hidden" type="button" data-i18n="addFile">Add file</button></div>
+                        <div class="content-toolbar library-toolbar"><div class="library-switch"><button class="btn btn-secondary" data-open-tab="videos"  data-i18n="videos">Videos</button><button class="btn btn-secondary" data-open-tab="files" aria-current=true data-i18n="files">Files</button></div><input type="search" id="filesSearch" class="library-search" data-i18n-placeholder="findMaterial" data-i18n-aria-label="findMaterial" aria-label="Search by title" placeholder="Search by title"><select id="filesSubjectFilter" data-i18n-aria-label="filterBySubject"></select></div>
                         <div id="fileAdminForm" class="admin-content-form hidden">
                             <div class="form-grid"><label><span data-i18n="fileTitle">File title</span><input id="fileTitleInput" type="text" maxlength="160" required></label><label><span data-i18n="subject">Subject</span><select id="fileSubjectInput"></select></label><label class="form-grid-wide"><span data-i18n="chooseFileOptional">Choose a file (optional when editing)</span><input id="sharedFileInput" type="file" class="attachment-picker" accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.gif"></label></div>
                             <div class="form-actions"><button id="uploadSharedFile" class="btn btn-primary" type="button" data-i18n="uploadFile">Upload file</button><button id="cancelFileForm" class="btn btn-secondary" type="button" data-i18n="cancel">Cancel</button><p id="fileFormMessage" class="form-message" role="status"></p></div>
                         </div>
+                        <article id="recentFilePanel" class="dashboard-panel" hidden><h3 data-i18n="recentFiles">Recent files</h3><div id="homeRecentFiles" class="dashboard-list"></div></article>
                         <div id="filesContent" class="files-content">
                             <div id="filesFolders" class="resource-list"></div>
                         </div>
@@ -294,17 +305,44 @@
 
                 <section id="tools" class="tab-pane">
                     <div class="section-heading"><div><p class="page-eyebrow" data-i18n="tools">TOOLS</p><h2 data-i18n="tools">Tools</h2><p data-i18n="toolsIntro">Plan your study, focus, and review.</p></div></div>
+                    <div class="tool-shortcuts"><button type="button" data-study-tool="tool-tasks" data-i18n="studyTasks">Study tasks</button><button type="button" data-study-tool="tool-focus" data-i18n="focusTimer">Focus timer</button><button type="button" data-study-tool="tool-progress" data-i18n="progressOverview">Progress</button><button type="button" data-study-tool="tool-cards" data-i18n="myFlashcards">Flashcards</button><button type="button" data-study-tool="tool-notes" data-i18n="videoNotes">Video notes</button></div>
                     <div class="tools-grid">
-                        <article class="dashboard-panel tool-panel">
+                        <article class="dashboard-panel tool-panel" id="tool-tasks">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="studyPlanner">STUDY PLANNER</p><h3 data-i18n="studyTasks">Study tasks</h3></div></div>
+                            <section class="study-session-panel" aria-labelledby="studySessionTitle">
+                                <h4 id="studySessionTitle" tabindex="-1" data-i18n="studySession">Study session</h4>
+                                <form id="studySessionForm">
+                                    <p data-i18n="chooseSessionTasks">Choose tasks in the order you want to study them.</p>
+                                    <div id="studySessionChoices"></div>
+                                    <button id="studySessionStart" class="btn btn-primary" type="submit" data-i18n="startSession">Start session</button>
+                                </form>
+                                <div id="studySessionStep" hidden>
+                                    <p id="studySessionProgress"></p>
+                                    <strong id="studySessionTask"></strong>
+                                    <div class="focus-actions">
+                                        <button id="studySessionOpen" class="btn btn-secondary" type="button" data-i18n="openStudyResource">Open resource</button>
+                                        <button id="studySessionDone" class="btn btn-primary" type="button" data-i18n="completeSessionStep">Complete step</button>
+                                        <button id="studySessionEnd" class="btn btn-secondary" type="button" data-i18n="endSession">End session</button>
+                                    </div>
+                                </div>
+                                <p id="studySessionStatus" class="form-message" role="status"></p>
+                            </section>
                             <form id="studyTaskForm" class="tool-form">
                                 <label><span data-i18n="taskTitle">Task</span><input id="studyTaskTitle" type="text" maxlength="160" required data-i18n-placeholder="taskTitlePlaceholder"></label>
                                 <label><span data-i18n="scheduleFor">Schedule for</span><input id="studyTaskDate" type="datetime-local"></label>
-                                <button class="btn btn-primary" type="submit" data-i18n="addTask">Add task</button>
+                                <button id="studyTaskSubmit" class="btn btn-primary" type="submit" data-i18n="addTask">Add task</button>
+                            <button id="studyTaskCancel" class="btn btn-secondary" type="reset" data-i18n="cancel" hidden>Cancel</button>
                             </form>
-                            <div id="studyTaskList" class="study-task-list" aria-live="polite"></div>
+                            <p id="studyTaskStatus" class="form-message" role="status"></p>
+                            <div id="studyTaskLists">
+                                <div id="studyTaskList" class="study-task-list" aria-live="polite"></div>
+                                <details id="completedStudyTasks" hidden>
+                                    <summary id="completedStudyTasksLabel"></summary>
+                                    <div id="completedStudyTaskList" class="study-task-list"></div>
+                                </details>
+                            </div>
                         </article>
-                        <article class="dashboard-panel tool-panel">
+                        <article class="dashboard-panel tool-panel" id="tool-focus">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="focusTimer">FOCUS TIMER</p><h3 data-i18n="focusTimer">Focus timer</h3></div></div>
                             <div class="focus-clock"><strong id="focusTimerDisplay">25:00</strong><span id="focusTimerPhase" data-i18n="workSession">Work session</span></div>
                             <div class="focus-actions"><button id="focusStart" class="btn btn-primary" type="button" data-i18n="start">Start</button><button id="focusPause" class="btn btn-secondary" type="button" data-i18n="pause" disabled>Pause</button><button id="focusReset" class="btn btn-secondary" type="button" data-i18n="reset">Reset</button></div>
@@ -315,15 +353,26 @@
                                 <button class="btn btn-secondary" type="submit" data-i18n="saveSettings">Save settings</button>
                             </form>
                         </article>
-                        <article class="dashboard-panel tool-panel">
+                        <article class="dashboard-panel tool-panel" id="tool-progress">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="studyProgress">STUDY PROGRESS</p><h3 data-i18n="progressOverview">Progress overview</h3></div></div>
                             <div class="tool-progress-grid">
                                 <div><strong id="toolsStudyTime">0</strong><span data-i18n="studyMinutes">Study minutes</span></div>
                                 <div><strong id="toolsFocusSessions">0</strong><span data-i18n="completedFocusSessions">Focus sessions</span></div>
                                 <div><strong id="toolsStudyStreak">0</strong><span data-i18n="streakDays">Day streak</span></div>
                             </div>
+                            <section class="focus-leaderboard" aria-labelledby="focusLeaderboardTitle">
+                                <div class="focus-leaderboard-header">
+                                    <div>
+                                        <h4 id="focusLeaderboardTitle" data-i18n="focusLeaderboard">Weekly focus leaderboard</h4>
+                                        <p data-i18n="focusLeaderboardHint">Focus minutes since Monday (UTC). Join to show your Luma display name and weekly total to signed-in learners.</p>
+                                    </div>
+                                    <button type="button" id="focusLeaderboardJoin" class="btn btn-secondary" hidden></button>
+                                </div>
+                                <p id="focusLeaderboardStatus" class="form-message" role="status"></p>
+                                <ol id="focusLeaderboardList"></ol>
+                            </section>
                         </article>
-                        <article class="dashboard-panel tool-panel flashcards-tool-panel">
+                        <article class="dashboard-panel tool-panel flashcards-tool-panel" id="tool-cards">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="flashcards">FLASHCARDS</p><h3 data-i18n="myFlashcards">My flashcards</h3></div></div>
                             <p class="flashcard-instructions" data-i18n="flashcardInstructions">Type a question on the front and its answer on the back.</p>
                             <form id="flashcardDeckForm" class="tool-form">
@@ -331,6 +380,11 @@
                                 <button class="btn btn-secondary" type="submit" data-i18n="createDeck">Create deck</button>
                             </form>
                             <form id="flashcardForm" class="tool-form">
+                                <div id="flashcardNoteDraft" class="hidden">
+                                    <p class="form-hint" data-i18n="flashcardFromNoteHint">Answer copied from the video note. Write a question and choose a deck.</p>
+                                    <div id="flashcardNoteImage"></div>
+                                    <button id="cancelFlashcardNote" type="button" class="btn btn-secondary" data-i18n="cancel">Cancel</button>
+                                </div>
                                 <label><span data-i18n="chooseDeck">Deck</span><select id="flashcardDeckSelect" required></select></label>
                                 <label><span data-i18n="cardFront">Front</span><textarea id="flashcardFront" rows="2" maxlength="1000"></textarea></label>
                                 <label><span data-i18n="frontImage">Question image</span><input id="flashcardFrontImage" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
@@ -342,7 +396,7 @@
                             <p id="toolFeedback" class="form-message" role="status" aria-live="polite"></p>
                             <div id="flashcardList" class="flashcard-list"></div>
                         </article>
-                        <article class="dashboard-panel tool-panel video-notes-library">
+                        <article class="dashboard-panel tool-panel video-notes-library" id="tool-notes">
                             <h3 data-i18n="videoNotes">Video notes</h3>
                             <div id="videoNotesLibrary"></div>
                         </article>
@@ -395,6 +449,11 @@
         <div id="fileViewerModal" class="video-modal hidden" role="dialog" aria-modal="true" aria-labelledby="fileViewerTitle">
             <div class="file-viewer-panel">
                 <div class="file-viewer-heading"><h2 id="fileViewerTitle"></h2><button id="closeFileViewer" class="video-modal-close" type="button" aria-label="Close file viewer" data-i18n-aria-label="closeFileViewer">×</button></div>
+                <div id="pdfReader" hidden>
+                    <div class="pdf-controls"><button type="button" id="pdfPrevious" data-i18n-aria-label="previous" aria-label="Previous page">‹</button><label><span data-i18n="pageLabel">Page</span> <input type="number" id="pdfPage" min="1"></label><span id="pdfTotal"></span><button type="button" id="pdfNext" data-i18n-aria-label="next" aria-label="Next page">›</button><a id="pdfOriginal" target="_blank" rel="noopener" data-i18n="viewFile">View file</a></div>
+                    <p id="pdfNavigationStatus" class="form-message" role="status"></p>
+                    <div id="pdfViewport" tabindex="0"><canvas id="pdfCanvas"></canvas></div>
+                </div>
                 <iframe id="fileViewer" title="File preview" data-i18n-title="filePreview"></iframe>
             </div>
         </div>
@@ -409,6 +468,7 @@
                 <section class="flashcard-prompt-card flashcard-prompt-response">
                     <span class="flashcard-prompt-label" data-i18n="answerSide">Answer</span>
                     <p id="flashcardPromptBack" class="flashcard-prompt-text"></p>
+                    <div id="flashcardPromptSource"></div>
                 </section>
                 <div class="focus-actions flashcard-prompt-actions">
                     <button id="flashcardMarkKnown" class="btn btn-success" type="button" data-i18n="markKnown">I know this</button>
@@ -418,7 +478,7 @@
         </dialog>
 
         <!-- Settings Modal -->
-        <div id="settingsModal" class="modal hidden">
+        <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" data-i18n-aria-label="settings" aria-label="Settings">
             <div class="modal-content">
                 <div class="modal-header">
                     <h2 data-i18n="settings">Settings</h2>
@@ -452,8 +512,8 @@
                                 <option value="forest-dark" data-alternate-theme="forest" data-color-scheme="dark" data-i18n="themeForestDark">Forest Dark</option>
                                 <option value="sand" data-alternate-theme="sand-dark" data-i18n="themeSand">Sand Light</option>
                                 <option value="sand-dark" data-alternate-theme="sand" data-color-scheme="dark" data-i18n="themeSandDark">Sand Dark</option>
-                                <option value="sunshine" data-alternate-theme="sunshine-dark" data-i18n="themeSunshine">Sunshine Light</option>
-                                <option value="sunshine-dark" data-alternate-theme="sunshine" data-color-scheme="dark" data-i18n="themeSunshineDark">Sunshine Dark</option>
+                                <option value="amethyst" data-alternate-theme="amethyst-dark" data-i18n="themeAmethyst">Amethyst Light</option>
+                                <option value="amethyst-dark" data-alternate-theme="amethyst" data-color-scheme="dark" data-i18n="themeAmethystDark">Amethyst Dark</option>
                                 <option value="bubblegum" data-alternate-theme="bubblegum-dark" data-i18n="themeCherryBlossom">Cherry Blossom Light</option>
                                 <option value="bubblegum-dark" data-alternate-theme="bubblegum" data-color-scheme="dark" data-i18n="themeCherryBlossomDark">Cherry Blossom Dark</option>
                             </select>
@@ -505,6 +565,7 @@
     <script src="portal-backend.js"></script>
     <script src="study-tools.js"></script>
     <script src="video-notes.js"></script>
+    <script src="study-home.js"></script>
     <script src="script.js"></script>
 
     <!-- Service Worker Registration for PWA -->

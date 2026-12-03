@@ -7,7 +7,8 @@ const path = require('node:path');
 const HOST = 'localhost';
 const PORT = 8000;
 const publicFiles = new Set([
-    'index.html', 'style.css', 'script.js', 'study-tools.js', 'portal-backend.js',
+    'index.html', 'study-home.js', 'assets/Arabic.jpg', 'assets/History.jpg', 'assets/English.jpg',
+    'assets/pdfjs/pdf.min.mjs', 'assets/pdfjs/pdf.worker.min.mjs', 'style.css', 'script.js', 'study-tools.js', 'portal-backend.js',
     'video-notes.js', 'supabase-config.js', 'sw.js', 'manifest.json', 'Pic.png', '192.png', '512.png',
     'sample-quiz.json', 'sample-quiz-js.json'
 ]);
@@ -16,6 +17,8 @@ const mimeTypes = {
     '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
     '.json': 'application/json',
+    '.jpg': 'image/jpeg',
+    '.mjs': 'text/javascript; charset=utf-8',
     '.png': 'image/png'
 };
 

@@ -89,6 +89,8 @@ window.PortalBackend = {
         this.storage.setUserScope(this.user?.id);
         if (userChanged) {
             this.progressReadyFor = null;
+            if (!document.getElementById('tool-progress').hidden) window.studyTools?.renderFocusLeaderboard();
+            window.studyTools?.reloadTasks();
             window.studyTools?.reloadDecks(true);
             window.videoNotes?.refresh();
         }
@@ -556,6 +558,7 @@ window.PortalBackend = {
                 downloadUrl: downloadData.signedUrl,
                 downloadName,
                 type: file.mime_type,
+                addedAt: file.created_at,
                 objectPath: file.object_path
             };
         }));

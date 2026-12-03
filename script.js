@@ -25,6 +25,11 @@ class SubjectsManager {
 
     saveSubjects() {
         this.storage.set('subjects', this.subjects);
+        if (window.PortalUI?.storage) {
+            PortalUI.populateSubjects();
+            StudyHome.render();
+            this.onSubjectsChanged?.();
+        }
     }
 
     addSubject(name) {
@@ -246,22 +251,28 @@ class QuizEngine {
     }
 
     showNameModal(quiz) {
-        this.currentQuiz = quiz;
+        if (!this.startQuiz(quiz)) return;
         if (window.PortalUI) {
             PortalUI.addExam(quiz, document.getElementById('quizSubject')?.value || DEFAULT_SUBJECTS[0]);
         }
         document.querySelector('.quiz-upload').classList.add('hidden');
-        this.startQuiz(quiz);
     }
 
-    startQuiz(quiz) {
+    startQuiz(quiz, draft = null, subject = draft?.subject || quiz.subject || document.getElementById('quizSubject').value) {
+        const pending = StudyHome.examDraft();
+        if (!draft && pending && !window.confirm(PortalUI.text('replaceExamDraft'))) return false;
+        document.getElementById('submitQuiz').disabled = false;
+        document.getElementById('quizSubject').value = subject;
+        this.currentQuiz = quiz;
+        this.examScope = this.storage.getStoragePrefix();
+        document.getElementById('examSaveMessage').textContent = '';
         const user = window.PortalBackend?.user;
         this.studentName = window.PortalBackend?.profile?.display_name
             || user?.user_metadata?.display_name
             || user?.email?.split('@')[0]
             || PortalUI.text('guest');
-        this.userAnswers = new Array(quiz.questions.length).fill(null);
-        this.currentQuestion = 0;
+        this.userAnswers = draft?.answers?.slice() || new Array(quiz.questions.length).fill(null);
+        this.currentQuestion = draft?.index || 0;
         this.lastResult = null;
         this.quizSubmitted = false;
         this.essayAttemptId = null;
@@ -271,9 +282,13 @@ class QuizEngine {
         document.getElementById('quizResults').classList.add('hidden');
 
         this.displayQuestion();
+        PortalUI.renderExams();
+        document.getElementById('quizSession').scrollIntoView({ block: 'start' });
+        return true;
     }
 
-    displayQuestion() {
+    displayQuestion(saveDraft = true) {
+        if (saveDraft) this.saveExamDraft();
         const question = this.currentQuiz.questions[this.currentQuestion];
         const isLastQuestion = this.currentQuestion === this.currentQuiz.questions.length - 1;
         const answeredCount = this.userAnswers.filter(answer => answer !== null).length;
@@ -333,7 +348,15 @@ class QuizEngine {
         this.updateAnswerProgress();
     }
 
+    saveExamDraft() {
+        if (this.quizSubmitted || !this.currentQuiz || this.examScope !== this.storage.getStoragePrefix()) return;
+        this.storage.set('examDraft', { kind: 'exam', title: this.currentQuiz.title, quiz: this.currentQuiz,
+            answers: this.userAnswers, index: this.currentQuestion, subject: document.getElementById('quizSubject').value });
+        StudyHome.remember({ kind: 'exam' });
+    }
+
     updateAnswerProgress() {
+        this.saveExamDraft();
         const answeredCount = this.userAnswers.filter(answer => answer !== null).length;
         document.getElementById('questionProgress').textContent = PortalUI.text('answeredProgress', {
             answered: answeredCount,
@@ -358,7 +381,7 @@ class QuizEngine {
     }
 
     async submitQuiz() {
-        if (this.quizSubmitted) return;
+        if (this.quizSubmitted || this.examScope !== this.storage.getStoragePrefix()) return;
         this.quizSubmitted = true;
         const submitButton = document.getElementById('submitQuiz');
         submitButton.disabled = true;
@@ -380,7 +403,6 @@ class QuizEngine {
                 correctCount++;
             } else {
                 wrongAnswers.push({
-                    questionId: question.id,
                     text: question.text,
                     userAnswer: question.options[this.userAnswers[index]],
                     correctAnswer: question.options[question.correct]
@@ -426,6 +448,9 @@ class QuizEngine {
         const results = this.storage.get('quizResults', []).filter(attempt => attempt.attemptId !== result.attemptId);
         results.push(result);
         const savedLocally = this.storage.set('quizResults', results);
+        this.storage.set('examDraft', null);
+        if (this.storage.get('lastStudy')?.kind === 'exam') StudyHome.remember(null);
+        PortalUI.renderExams();
         PortalUI.updateDashboard();
         PortalUI.renderExamResults();
         this.displayResults(correctCount, wrongAnswers, score, result.pending);
@@ -502,15 +527,12 @@ class QuizEngine {
     }
 
     retakeQuiz() {
-        if (!this.currentQuiz) {
+        const quiz = this.currentQuiz;
+        if (!quiz) {
             this.resetQuiz();
             return;
         }
-        this.userAnswers = new Array(this.currentQuiz.questions.length).fill(null);
-        this.currentQuestion = 0;
-        document.getElementById('quizResults').classList.add('hidden');
-        document.getElementById('quizSession').classList.remove('hidden');
-        this.displayQuestion();
+        this.startQuiz(quiz);
     }
 
     backToLoad() {
@@ -560,9 +582,25 @@ class UIController {
         const settingsModal = document.getElementById('settingsModal');
         document.getElementById('settingsToggle').addEventListener('click', () => {
             settingsModal.classList.remove('hidden');
+            document.getElementById('closeSettings').focus();
         });
 
+        settingsModal.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                document.getElementById('closeSettings').click();
+            }
+            if (event.key === 'Tab') {
+                const items = [...settingsModal.querySelectorAll('button, input, select, a[href]')].filter(item => !item.disabled && item.getClientRects().length);
+                const edge = event.shiftKey ? items[0] : items.at(-1);
+                if (edge && document.activeElement === edge) {
+                    event.preventDefault();
+                    (event.shiftKey ? items.at(-1) : items[0]).focus();
+                }
+            }
+        });
         document.getElementById('closeSettings').addEventListener('click', () => {
+            document.getElementById('settingsToggle').focus();
             settingsModal.classList.add('hidden');
         });
 
@@ -633,8 +671,10 @@ class FilesManager {
         if (!container) return;
         container.innerHTML = '';
 
-        const files = Object.entries(this.files).flatMap(([subject, entries]) =>
-            entries.map(file => ({ ...file, subject }))
+        const selected = document.getElementById('filesSubjectFilter').value;
+        const query = StudyHome.searchText(document.getElementById('filesSearch').value);
+        const files = Object.entries(this.files).filter(([subject]) => !selected || selected === 'all' || subject === selected).flatMap(([subject, entries]) =>
+            entries.filter(file => StudyHome.searchText(file.name).includes(query)).map(file => ({ ...file, subject }))
         );
         if (!files.length) {
             const empty = document.createElement('div');
@@ -643,7 +683,8 @@ class FilesManager {
             heading.textContent = PortalUI.text('noFilesYet');
             const description = document.createElement('p');
             description.textContent = PortalUI.text('filesSetupText');
-            empty.append(heading, description);
+            if (query) empty.textContent = PortalUI.text('noSearchMatches');
+            else empty.append(heading, description);
             container.appendChild(empty);
             return;
         }
@@ -677,7 +718,7 @@ class FilesManager {
             download.rel = 'noopener noreferrer';
             download.textContent = PortalUI.text('downloadFile');
             download.addEventListener('click', () => this.trackDownload(file));
-            actions.append(view, download);
+            actions.append(view, download, StudyHome.planButton('file', file.objectPath || file.url, file.name));
             card.append(icon, details, actions);
             if (PortalBackend.configured && PortalBackend.isAdmin()) {
                 const adminActions = document.createElement('div');
@@ -727,7 +768,7 @@ class FilesManager {
             return;
         }
         document.getElementById('fileViewerTitle').textContent = file.name;
-        viewer.src = url.href;
+        StudyHome.openDocument(file, viewer, url);
         modal.classList.remove('hidden');
     }
 }
@@ -883,7 +924,12 @@ const LANGUAGES = {
 
 const PORTAL_TRANSLATIONS = {
     en: {
+        replaceExamDraft: 'Start a new attempt and replace your unfinished exam?', pdfPageFailed: 'Could not open this page. Try again or open the original file.', editStudyTask: 'Edit task', taskUpdated: 'Task updated.', completedStudyTasks: 'Completed ({count})', noPendingStudyTasks: 'You have no unfinished tasks.', focusLeaderboard: 'Weekly focus leaderboard', focusLeaderboardHint: 'Focus minutes since Monday (UTC). Join to show your Luma display name and weekly total to signed-in learners.', focusLeaderboardSignIn: 'Sign in to view the leaderboard.', focusLeaderboardLoading: 'Loading rankings…', focusLeaderboardLeave: 'Leave leaderboard', focusLeaderboardJoin: 'Join leaderboard', focusLeaderboardEmpty: 'No focus minutes on the leaderboard this week yet.', focusLeaderboardYou: 'You', focusLeaderboardLearner: 'Learner', focusLeaderboardMyRank: 'Your rank: {place} · {minutes} min', focusLeaderboardMinutes: '{minutes} min', focusLeaderboardFailed: 'Rankings are currently unavailable.', focusLeaderboardRetry: 'Retry',
+        studySession: 'Study session', chooseSessionTasks: 'Choose tasks in the order you want to study them.', startSession: 'Start session', completeSessionStep: 'Complete step', endSession: 'End session', resumeSession: 'Resume study session', sessionStep: 'Step {step} of {total}', sessionSaveFailed: 'Could not save your session. Try again.', sessionCompleted: 'Session complete.', confirmEndSession: 'End this study session? Completed tasks will stay checked.', planResource: 'Add to study tasks', openStudyResource: 'Open resource', taskSaved: 'Task added.', taskSaveFailed: 'Could not save the task. Try again.', taskResourceUnavailable: 'This resource is currently unavailable.', findMaterial: 'Search by title', noSearchMatches: 'No matching titles', latestStudyUpdates: 'Latest updates', continueAt: 'Continue at', openPage: 'Open page', continueQuestion: 'Continue question', recentFiles: 'Recent files', library: 'Library', home: 'Home', lastActivity: 'Last activity', subjectShelf: 'Subjects', chooseSubject: 'Choose a subject', browseSubjects: 'Browse subjects', resumeActivity: 'Resume', pageLabel: 'Page', questionLabel: 'Question',
         metaDescription: 'Luma Study — your calm, connected learning space', mainNavigation: 'Main navigation',
+        turnNoteIntoFlashcard: 'Turn into flashcard', watchFlashcardMoment: 'Watch this moment',
+        flashcardFromNoteHint: 'Answer copied from the video note. Write a question and choose a deck.',
+        ungradedEssays: 'Ungraded essays only', noUngradedEssays: 'No essays waiting for grading.',
         videoNoteTimeline: 'Note timeline',
         videoNotes: 'Video notes', videoNoteText: 'Note', videoNoteTime: 'Timestamp (optional)',
         useNoteCurrentTime: 'Use current time', saveVideoNote: 'Save note', noVideoNotes: 'No notes yet.',
@@ -902,7 +948,7 @@ const PORTAL_TRANSLATIONS = {
         midnight: 'Midnight Dark', themeMidnight: 'Midnight Light',
         themeForest: 'Forest Light', themeForestDark: 'Forest Dark',
         themeSand: 'Sand Light', themeSandDark: 'Sand Dark',
-        themeSunshine: 'Sunshine Light', themeSunshineDark: 'Sunshine Dark',
+        themeAmethyst: 'Amethyst Light', themeAmethystDark: 'Amethyst Dark',
         themeCherryBlossom: 'Cherry Blossom Light', themeCherryBlossomDark: 'Cherry Blossom Dark',
         madeWithLove: 'Made with ❤️ by',
         enterYourName: 'Please enter your name:', nameExample: 'e.g., John Doe', startQuiz: 'Start quiz',
@@ -1060,7 +1106,12 @@ const PORTAL_TRANSLATIONS = {
         disableEmailConfirmation: 'Email confirmation is still enabled in Supabase. Turn it off to sign users in immediately.'
     },
     ar: {
+        replaceExamDraft: 'هل تريد بدء محاولة جديدة واستبدال الاختبار غير المكتمل؟', pdfPageFailed: 'تعذر فتح الصفحة. حاول مرة أخرى أو افتح الملف الأصلي.', editStudyTask: 'تعديل المهمة', taskUpdated: 'تم تعديل المهمة.', completedStudyTasks: 'المهام المكتملة ({count})', noPendingStudyTasks: 'لا توجد مهام غير مكتملة.', focusLeaderboard: 'لوحة ترتيب التركيز الأسبوعية', focusLeaderboardHint: 'دقائق التركيز منذ يوم الاثنين بالتوقيت العالمي. انضم لإظهار اسمك في لوما ومجموعك الأسبوعي للمتعلمين المسجلين.', focusLeaderboardSignIn: 'سجّل الدخول لعرض الترتيب.', focusLeaderboardLoading: 'جارٍ تحميل الترتيب…', focusLeaderboardLeave: 'غادر لوحة الترتيب', focusLeaderboardJoin: 'انضم إلى لوحة الترتيب', focusLeaderboardEmpty: 'لا توجد دقائق تركيز مسجلة في الترتيب هذا الأسبوع بعد.', focusLeaderboardYou: 'أنت', focusLeaderboardLearner: 'متعلم', focusLeaderboardMyRank: 'ترتيبك: {place} · {minutes} دقيقة', focusLeaderboardMinutes: '{minutes} دقيقة', focusLeaderboardFailed: 'الترتيب غير متاح حاليًا.', focusLeaderboardRetry: 'حاول مرة أخرى',
+        studySession: 'جلسة دراسة', chooseSessionTasks: 'اختر المهام بالترتيب الذي تريد دراستها به.', startSession: 'ابدأ الجلسة', completeSessionStep: 'أكمل الخطوة', endSession: 'أنه الجلسة', resumeSession: 'تابع جلسة الدراسة', sessionStep: 'الخطوة {step} من {total}', sessionSaveFailed: 'تعذر حفظ الجلسة. حاول مرة أخرى.', sessionCompleted: 'اكتملت الجلسة.', confirmEndSession: 'هل تريد إنهاء جلسة الدراسة؟ ستظل المهام المكتملة محددة.', planResource: 'أضف إلى مهام الدراسة', openStudyResource: 'افتح المحتوى', taskSaved: 'تمت إضافة المهمة.', taskSaveFailed: 'تعذر حفظ المهمة. حاول مرة أخرى.', taskResourceUnavailable: 'هذا المحتوى غير متاح حاليًا.', findMaterial: 'ابحث بالعنوان', noSearchMatches: 'لا توجد عناوين مطابقة', latestStudyUpdates: 'آخر التحديثات', continueAt: 'متابعة من', openPage: 'فتح صفحة', continueQuestion: 'متابعة السؤال', recentFiles: 'الملفات الأخيرة', library: 'المكتبة', home: 'الرئيسية', lastActivity: 'آخر نشاط', subjectShelf: 'المواد الدراسية', chooseSubject: 'اختر مادة للبدء', browseSubjects: 'تصفح المواد', resumeActivity: 'متابعة', pageLabel: 'صفحة', questionLabel: 'سؤال',
         metaDescription: 'لوما للدراسة — مساحة تعلم هادئة ومترابطة', mainNavigation: 'التنقل الرئيسي',
+        turnNoteIntoFlashcard: 'تحويل إلى بطاقة', watchFlashcardMoment: 'شاهد هذه اللحظة',
+        flashcardFromNoteHint: 'تم نسخ الإجابة من ملاحظة الفيديو. اكتب سؤالًا واختر مجموعة.',
+        ungradedEssays: 'الأسئلة المقالية غير المصححة فقط', noUngradedEssays: 'لا توجد إجابات مقالية بانتظار التصحيح.',
         videoNoteTimeline: 'الخط الزمني للملاحظات',
         videoNotes: 'ملاحظات الفيديو', videoNoteText: 'ملاحظة', videoNoteTime: 'الوقت في الفيديو (اختياري)',
         useNoteCurrentTime: 'استخدام الوقت الحالي', saveVideoNote: 'حفظ الملاحظة', noVideoNotes: 'لا توجد ملاحظات بعد.',
@@ -1079,7 +1130,7 @@ const PORTAL_TRANSLATIONS = {
         midnight: 'منتصف الليل الداكن', themeMidnight: 'منتصف الليل الفاتح',
         themeForest: 'الغابة الفاتح', themeForestDark: 'الغابة الداكن',
         themeSand: 'الرمال الفاتح', themeSandDark: 'الرمال الداكن',
-        themeSunshine: 'أشعة الشمس الفاتح', themeSunshineDark: 'أشعة الشمس الداكن',
+        themeAmethyst: 'الجمشت الفاتح', themeAmethystDark: 'الجمشت الداكن',
         themeCherryBlossom: 'أزهار الكرز الفاتح', themeCherryBlossomDark: 'أزهار الكرز الداكن',
         madeWithLove: 'صُنع بكل ❤️ بواسطة',
         enterYourName: 'يرجى إدخال اسمك:', nameExample: 'مثال: أحمد محمد', startQuiz: 'ابدأ الاختبار',
@@ -1362,7 +1413,7 @@ function updateLanguageUI(lang) {
             else element.setAttribute(attribute, translation);
         });
     });
-    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || 'dashboard';
+    const activeTab = document.querySelector('.tab-pane.active')?.id || 'dashboard';
     if (window.PortalUI) {
         PortalUI.setPage(activeTab);
         PortalUI.refreshDynamicLabels();
@@ -1382,7 +1433,7 @@ function updateLanguageUI(lang) {
     window.studyTools?.refreshLanguage();
     window.videoNotes?.refresh();
     if (window.quizEngine?.currentQuiz && !document.getElementById('quizSession').classList.contains('hidden')) {
-        window.quizEngine.displayQuestion();
+        window.quizEngine.displayQuestion(false);
     } else if (window.quizEngine?.currentQuiz
         && window.quizEngine.lastResult
         && !document.getElementById('quizResults').classList.contains('hidden')) {
@@ -1484,7 +1535,7 @@ window.PortalUI = {
         const themeSelect = document.getElementById('themeSelect');
         const options = Array.from(themeSelect.options);
         const option = options.find(option => option.value === theme)
-            || options.find(option => option.value === 'ocean-dark');
+            || options.find(option => option.value === 'dark');
         const selectedTheme = option.value;
         const isDark = option.dataset.colorScheme === 'dark';
 
@@ -1624,6 +1675,7 @@ window.PortalUI = {
         this.storage = storage;
         this.videos = this.storage.get('videos', []);
         this.exams = this.storage.get('exams', []);
+        StudyHome.init();
         this.bindVideoControls();
         this.bindContentManagement();
         this.bindProfileForm();
@@ -1631,6 +1683,7 @@ window.PortalUI = {
         this.bindChat();
         this.bindOnboarding();
         this.bindVideoModal();
+        document.getElementById('ownerUngradedOnly').addEventListener('change', () => this.renderOwnerLearners());
         this.bindFileModal();
         this.populateSubjects();
         this.renderVideos();
@@ -1656,6 +1709,9 @@ window.PortalUI = {
 
     setPage(tab) {
         this.currentTab = tab;
+        if (tab === 'tools' && !document.getElementById('tool-progress').hidden) window.studyTools?.renderFocusLeaderboard();
+        if (tab === 'dashboard') StudyHome.render();
+        document.querySelector('.tab-navigation [data-tab="videos"]').classList.toggle('active', tab === 'videos' || tab === 'files');
         if (tab === 'exams' && PortalBackend.user && !this.examResultsRefresh) {
             this.examResultsRefresh = Promise.all([
                 PortalBackend.loadExamResults({ refreshLanguage: false }),
@@ -1701,11 +1757,11 @@ window.PortalUI = {
 
     populateSubjects() {
         const subjects = this.storage.get('subjects', DEFAULT_SUBJECTS);
-        ['videoSubjectInput', 'videoSubjectFilter', 'fileSubjectInput'].forEach(id => {
+        ['videoSubjectInput', 'videoSubjectFilter', 'fileSubjectInput', 'filesSubjectFilter', 'examsSubjectFilter'].forEach(id => {
             const select = document.getElementById(id);
             if (!select) return;
             const previous = select.value;
-            const allOption = id === 'videoSubjectFilter';
+            const allOption = id.endsWith('SubjectFilter');
             select.replaceChildren();
             if (allOption) {
                 const option = document.createElement('option');
@@ -2118,7 +2174,8 @@ window.PortalUI = {
     renderVideos() {
         const grid = document.getElementById('videoGrid');
         const filter = document.getElementById('videoSubjectFilter')?.value || 'all';
-        const list = this.videos.filter(video => filter === 'all' || video.subject === filter);
+        const query = StudyHome.searchText(document.getElementById('videosSearch').value);
+        const list = this.videos.filter(video => (filter === 'all' || video.subject === filter) && StudyHome.searchText(video.title).includes(query));
         if (!grid) return;
         grid.replaceChildren();
         document.getElementById('videoCount').textContent = String(list.length);
@@ -2126,6 +2183,7 @@ window.PortalUI = {
             const emptyState = document.createElement('div');
             emptyState.className = 'empty-state';
             emptyState.innerHTML = `<div class="empty-state-icon">▷</div><h3>${this.escapeHtml(this.text('noVideosYet'))}</h3><p>${this.escapeHtml(this.text('videosSetupText'))}</p>`;
+            if (query) emptyState.textContent = this.text('noSearchMatches');
             grid.appendChild(emptyState);
             return;
         }
@@ -2155,7 +2213,7 @@ window.PortalUI = {
             info.append(title, subject);
             button.append(thumbnail, info);
             button.addEventListener('click', () => this.openVideo(video));
-            article.appendChild(button);
+            article.append(button, StudyHome.planButton('video', video.videoId, video.title));
             if (PortalBackend.configured && PortalBackend.isAdmin()) {
                 const adminActions = document.createElement('div');
                 adminActions.className = 'video-admin-actions';
@@ -2183,6 +2241,11 @@ window.PortalUI = {
                     onStateChange: event => {
                         if (this.youtubePlayer !== event.target || !this.videoPlayerReady) return;
                         window.videoNotes?.setDuration(event.target.getDuration());
+                        // YouTube states 1 and 2 mean playing and paused. State 0 means ended.
+                        if (event.data === 1 || event.data === 2 || event.data === 0) {
+                            this.videoPositionActive = true;
+                            this.saveVideoPosition();
+                        }
                     },
                     onError: event => {
                         if (this.youtubePlayer !== event.target) return;
@@ -2217,7 +2280,38 @@ window.PortalUI = {
         return Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : null;
     },
 
+    videoPositionKey(video) {
+        return 'luma-video-position:' + this.storage.getStoragePrefix() + ':' + video.videoId;
+    },
+
+    getSavedVideoPosition(key) {
+        try {
+            const seconds = Number(localStorage.getItem(key));
+            return Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
+        } catch {
+            return 0;
+        }
+    },
+
+    saveVideoPosition() {
+        if (!this.videoPositionActive || !this.videoPlayerReady || !this.currentVideo) return;
+        const key = this.videoPositionKey(this.currentVideo);
+        if (key !== this.activeVideoPositionKey) return;
+        const seconds = this.youtubePlayer.getPlayerState() === 0 ? 0 : this.getVideoTimestamp();
+        if (seconds === null) return;
+        try {
+            if (seconds === this.getSavedVideoPosition(key)) return;
+            if (seconds === 0) localStorage.removeItem(key);
+            else localStorage.setItem(key, String(seconds));
+        } catch {
+            // Playback can continue when browser storage is unavailable.
+        }
+    },
+
     removeVideoPlayer() {
+        this.saveVideoPosition();
+        this.videoPositionActive = false;
+        this.activeVideoPositionKey = null;
         this.videoPlayerReady = false;
         window.videoNotes?.setDuration(0);
         this.youtubePlayer?.destroy();
@@ -2225,9 +2319,13 @@ window.PortalUI = {
         document.getElementById('videoPlayer')?.remove();
     },
 
-    openVideo(video, seconds = 0) {
+    openVideo(video, seconds) {
+        StudyHome.remember({ kind: "video", id: video.videoId, title: video.title });
         const modal = document.getElementById('videoModal');
-        const start = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+        const positionKey = this.videoPositionKey(video);
+        const start = Number.isFinite(seconds)
+            ? Math.max(0, Math.floor(seconds))
+            : this.getSavedVideoPosition(positionKey);
         const videoId = encodeURIComponent(video.videoId);
         const sameVideo = this.currentVideo?.videoId === video.videoId && this.currentVideo?.id === video.id;
         const youtubeLink = document.getElementById('watchOnYoutube');
@@ -2239,6 +2337,7 @@ window.PortalUI = {
 
         this.removeVideoPlayer();
         this.currentVideo = video;
+        this.activeVideoPositionKey = positionKey;
         const template = document.getElementById('videoPlayerTemplate');
         const frame = document.importNode(template.content.firstElementChild, false);
         frame.title = this.text('youtubePlayer');
@@ -2275,8 +2374,14 @@ window.PortalUI = {
             modal.classList.add('hidden');
             this.removeVideoPlayer();
             this.currentVideo = null;
+            StudyHome.render();
             window.videoNotes?.showVideo(null);
         };
+        window.setInterval(() => this.saveVideoPosition(), 5000);
+        window.addEventListener('pagehide', () => this.saveVideoPosition());
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) this.saveVideoPosition();
+        });
         document.getElementById('closeVideoModal')?.addEventListener('click', close);
         modal?.addEventListener('click', event => {
             if (event.target === modal) close();
@@ -2290,7 +2395,9 @@ window.PortalUI = {
         const modal = document.getElementById('fileViewerModal');
         const close = () => {
             modal.classList.add('hidden');
+            StudyHome.closeDocument();
             document.getElementById('fileViewer').src = 'about:blank';
+            StudyHome.render();
         };
         document.getElementById('closeFileViewer')?.addEventListener('click', close);
         modal?.addEventListener('click', event => {
@@ -2326,7 +2433,8 @@ window.PortalUI = {
     renderExams() {
         const container = document.getElementById('examCatalog');
         if (!container) return;
-        const exams = this.exams;
+        const subject = document.getElementById('examsSubjectFilter').value;
+        const exams = this.exams.filter(exam => !subject || subject === 'all' || (exam.subject || DEFAULT_SUBJECTS[0]) === subject);
         container.replaceChildren();
         if (!exams.length) {
             const empty = document.createElement('p');
@@ -2335,9 +2443,11 @@ window.PortalUI = {
             container.appendChild(empty);
             return;
         }
+        const draft = StudyHome.examDraft();
         exams.forEach(exam => {
             const card = document.createElement('article');
             card.className = 'exam-card';
+            card.dataset.examIndex = String(this.exams.indexOf(exam));
             const info = document.createElement('div');
             const heading = document.createElement('h3');
             heading.textContent = exam.title;
@@ -2349,14 +2459,14 @@ window.PortalUI = {
             const start = document.createElement('button');
             start.className = 'btn btn-primary';
             start.type = 'button';
-            start.textContent = this.text('startExam');
+            const saved = StudyHome.draftFor(exam, draft);
+            start.textContent = saved ? this.text('continueQuestion') + ' ' + (saved.index + 1) : this.text('startExam');
             start.addEventListener('click', () => {
                 if (!window.quizEngine) return;
-                window.quizEngine.currentQuiz = exam;
-                document.getElementById('quizSubject').value = exam.subject || DEFAULT_SUBJECTS[0];
-                window.quizEngine.showNameModal(exam);
+                window.quizEngine.startQuiz(exam, StudyHome.draftFor(exam), exam.subject || DEFAULT_SUBJECTS[0]);
             });
             card.append(info, start);
+            if (exam.id) card.append(StudyHome.planButton('exam', exam.id, exam.title));
             if (PortalBackend.configured && PortalBackend.user) {
                 const leaderboardButton = document.createElement('button');
                 leaderboardButton.className = 'btn btn-secondary';
@@ -2446,6 +2556,10 @@ window.PortalUI = {
         const isOwner = PortalBackend.configured && PortalBackend.isAdmin();
         panel.classList.toggle('hidden', !isOwner);
         if (!isOwner) return;
+        if (document.getElementById('ownerUngradedOnly').checked) {
+            this.renderOwnerLearnerHistory(null, true);
+            return;
+        }
         if (this.selectedOwnerLearnerId) {
             this.renderOwnerLearnerHistory(this.selectedOwnerLearnerId);
             return;
@@ -2509,17 +2623,19 @@ window.PortalUI = {
         });
     },
 
-    renderOwnerLearnerHistory(userId) {
+    renderOwnerLearnerHistory(userId, ungradedOnly = false) {
         const list = document.getElementById('ownerLearnerList');
         const history = document.getElementById('ownerLearnerHistory');
         const learnerResults = this.ownerExamResults
-            .filter(result => result.user_id === userId && result.created_at)
+            .filter(result => result.created_at && (ungradedOnly
+                ? (result.essay_answers || []).some(essay => result.essay_grades?.[essay.index] === undefined)
+                : result.user_id === userId))
             .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
         const learnerName = learnerResults[0]?.display_name
             || learnerResults[0]?.student_name
             || this.ownerLearnerProfiles.find(profile => profile.id === userId)?.display_name
             || this.text('guest');
-        this.selectedOwnerLearnerId = userId;
+        if (!ungradedOnly) this.selectedOwnerLearnerId = userId;
         list.classList.add('hidden');
         history.classList.remove('hidden');
         history.replaceChildren();
@@ -2534,11 +2650,16 @@ window.PortalUI = {
         const heading = document.createElement('h4');
         heading.className = 'owner-history-heading';
         heading.textContent = `${learnerName} — ${this.text('pastExamAttempts')}`;
-        history.append(back, heading);
+        if (ungradedOnly) {
+            heading.textContent = this.text('ungradedEssays');
+            history.appendChild(heading);
+        } else {
+            history.append(back, heading);
+        }
         if (!learnerResults.length) {
             const empty = document.createElement('p');
             empty.className = 'empty-inline';
-            empty.textContent = this.text('noLearnerAttempts');
+            empty.textContent = this.text(ungradedOnly ? 'noUngradedEssays' : 'noLearnerAttempts');
             history.appendChild(empty);
             return;
         }
@@ -2548,7 +2669,10 @@ window.PortalUI = {
             const row = document.createElement('div');
             row.className = 'exam-result-row';
             const title = document.createElement('strong');
-            title.textContent = result.quiz_title || this.text('examTitle');
+            const examTitle = result.quiz_title || this.text('examTitle');
+            title.textContent = ungradedOnly
+                ? (result.display_name || result.student_name || this.text('guest')) + ' · ' + examTitle
+                : examTitle;
             const date = document.createElement('time');
             date.dateTime = result.created_at;
             const parsedDate = new Date(result.created_at);
@@ -2561,7 +2685,7 @@ window.PortalUI = {
             const grades = result.essay_grades || {};
             score.textContent = essays.length > Object.keys(grades).length ? this.text('essayPending') : result.score + '%';
             row.append(title, date, score);
-            essays.forEach(essay => {
+            essays.filter(essay => !ungradedOnly || grades[essay.index] === undefined).forEach(essay => {
                 const review = document.createElement('section');
                 review.className = 'exam-essay-review';
                 const prompt = document.createElement('strong');
@@ -2629,47 +2753,14 @@ window.PortalUI = {
     },
 
     updateDashboard() {
+        StudyHome.render();
         const exams = this.storage.get('quizResults', []);
         const watched = this.storage.get('watchedVideos', []);
         const downloaded = this.storage.get('downloadedFiles', []);
         document.getElementById('dashboardExams').textContent = String(exams.length);
         document.getElementById('dashboardVideos').textContent = String(watched.length);
         document.getElementById('dashboardFiles').textContent = String(downloaded.length);
-        const latestVideos = [...this.videos].sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt)).slice(0, 3);
-        this.renderCompactList('dashboardNewVideos', latestVideos, video => {
-            const text = `${video.title} · ${video.subject || DEFAULT_SUBJECTS[0]}`;
-            return { text, tab: 'videos' };
-        });
-        const upcoming = this.exams
-            .filter(exam => exam.dueDate && Date.parse(exam.dueDate) > Date.now())
-            .sort((a, b) => Date.parse(a.dueDate) - Date.parse(b.dueDate))
-            .slice(0, 3);
-        this.renderCompactList('upcomingExams', upcoming, exam => ({
-            text: `${exam.title} · ${exam.questions.length} ${this.text('questions')}`,
-            tab: 'exams'
-        }));
         this.updateDate();
-    },
-
-    renderCompactList(id, entries, describe) {
-        const container = document.getElementById(id);
-        if (!container) return;
-        container.replaceChildren();
-        if (!entries.length) {
-            const empty = document.createElement('div');
-            empty.className = 'empty-inline';
-            empty.textContent = this.text(id === 'upcomingExams' ? 'noUpcomingExams' : 'noVideosYet');
-            container.appendChild(empty);
-            return;
-        }
-        entries.forEach(entry => {
-            const row = document.createElement('button');
-            row.className = 'compact-list-item';
-            row.type = 'button';
-            row.textContent = describe(entry).text;
-            row.addEventListener('click', () => document.querySelector(`.tab-btn[data-tab="${describe(entry).tab}"]`)?.click());
-            container.appendChild(row);
-        });
     },
 
     bindProfileForm() {
@@ -3075,6 +3166,7 @@ window.PortalUI = {
             return grouped;
         }, {});
         FilesManager.render();
+        StudyHome.render();
     },
 
     renderChatMessages(messages, forceBottom = false) {
@@ -3291,6 +3383,7 @@ window.PortalUI = {
     },
 
     renderAnnouncements() {
+        StudyHome.renderUpdates();
         const container = document.getElementById('announcementsList');
         if (!container) return;
         container.replaceChildren();
@@ -3304,6 +3397,7 @@ window.PortalUI = {
         this.announcements.forEach(announcement => {
             const article = document.createElement('article');
             article.className = 'announcement-item';
+            article.dataset.announcementId = String(announcement.id);
             const heading = document.createElement('div');
             heading.className = 'announcement-heading';
             const title = document.createElement('h4');

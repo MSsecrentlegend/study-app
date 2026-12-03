@@ -46,9 +46,6 @@ window.StudyImages = {
 window.StudyToolsManager = class StudyToolsManager {
     constructor(storage) {
         this.storage = storage;
-        this.tasks = storage.get('studyTasks', []);
-        this.tasks = Array.isArray(this.tasks)
-            ? this.tasks.filter(task => task && typeof task.title === 'string') : [];
         const storedSettings = storage.get('focusSettings', {});
         const savedSettings = storedSettings && typeof storedSettings === 'object' ? storedSettings : {};
         this.settings = {
@@ -73,7 +70,8 @@ window.StudyToolsManager = class StudyToolsManager {
         this.resumeAfterPrompt = false;
         this.timer = null;
         this.bindEvents();
-        this.renderTasks();
+        this.bindSession();
+        this.reloadTasks();
         this.reloadDecks();
         this.renderFocusSettings();
         this.updateTimerDisplay();
@@ -89,6 +87,138 @@ window.StudyToolsManager = class StudyToolsManager {
             || `study-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }
 
+    reloadTasks() {
+        this.tasks = this.storage.get('studyTasks', []);
+        this.tasks = Array.isArray(this.tasks)
+            ? this.tasks.filter(task => task && typeof task.title === 'string') : [];
+        const saved = this.storage.get('studySession');
+        this.session = Array.isArray(saved?.steps) && Number.isInteger(saved.index) &&
+            saved.index >= 0 && saved.steps[saved.index]?.title ? saved : null;
+        this.sessionSelection = [];
+        document.getElementById('studySessionStatus').textContent = '';
+        this.taskSource = null;
+        document.getElementById('studyTaskForm').reset();
+        this.renderTasks();
+    }
+
+    saveSession(session) {
+        if (!this.storage.set('studySession', session)) {
+            document.getElementById('studySessionStatus').textContent = this.text('sessionSaveFailed');
+            return false;
+        }
+        this.session = session;
+        this.sessionSelection = [];
+        this.renderSession();
+        return true;
+    }
+
+    renderSession() {
+        const form = document.getElementById('studySessionForm');
+        const step = this.session?.steps[this.session.index];
+        const current = step && (this.tasks.find(task => task.id === step.id) || step);
+        form.hidden = Boolean(current);
+        document.getElementById('studySessionStep').hidden = !current;
+
+        const home = document.getElementById('homeStudySession');
+        home.hidden = !current;
+        if (current) {
+            const progress = this.text('sessionStep', { step: this.session.index + 1, total: this.session.steps.length });
+            document.getElementById('studySessionProgress').textContent = progress;
+            document.getElementById('studySessionTask').textContent = current.title;
+            document.getElementById('studySessionOpen').hidden = !current.source;
+            home.textContent = [this.text('resumeSession'), progress, current.title].join(' · ');
+            return;
+        }
+
+        const tasks = this.tasks.filter(task => !task.completed);
+        this.sessionSelection = this.sessionSelection.filter(id => tasks.some(task => task.id === id));
+        const choices = document.getElementById('studySessionChoices');
+        choices.replaceChildren();
+        if (!tasks.length) choices.textContent = this.text('noTasks');
+        for (const task of tasks) {
+            const label = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.value = task.id;
+            box.checked = this.sessionSelection.includes(task.id);
+            label.append(box, document.createTextNode(task.title));
+            choices.append(label);
+        }
+        document.getElementById('studySessionStart').disabled = !this.sessionSelection.length;
+    }
+
+    bindSession() {
+        const status = document.getElementById('studySessionStatus');
+        document.getElementById('studySessionChoices').addEventListener('change', event => {
+            const box = event.target;
+            if (box.checked) this.sessionSelection.push(box.value);
+            else this.sessionSelection = this.sessionSelection.filter(id => id !== box.value);
+            document.getElementById('studySessionStart').disabled = !this.sessionSelection.length;
+        });
+        document.getElementById('studySessionForm').addEventListener('submit', event => {
+            event.preventDefault();
+            const steps = this.sessionSelection.map(id => this.tasks.find(task => task.id === id)).filter(Boolean);
+            if (!steps.length || this.session) return;
+            status.textContent = '';
+            if (this.saveSession({ steps, index: 0 })) document.getElementById('studySessionTitle').focus();
+        });
+        document.getElementById('homeStudySession').onclick = () => {
+            StudyHome.openTab('tools');
+            StudyHome.selectTool('tool-tasks');
+            document.getElementById('studySessionTitle').focus();
+        };
+        document.getElementById('studySessionOpen').onclick = () => {
+            const step = this.session?.steps[this.session.index];
+            if (step?.source && !StudyHome.openTaskResource(step.source)) {
+                status.textContent = this.text('taskResourceUnavailable');
+            }
+        };
+        document.getElementById('studySessionDone').onclick = () => {
+            if (!this.session) return;
+            const { steps, index } = this.session;
+            const tasks = this.tasks.map(task => task.id === steps[index].id ? { ...task, completed: true } : task);
+            if (!this.storage.set('studyTasks', tasks)) {
+                status.textContent = this.text('taskSaveFailed');
+                return;
+            }
+            this.tasks = tasks;
+            const next = index + 1 < steps.length ? { steps, index: index + 1 } : null;
+            if (!this.saveSession(next)) {
+                this.renderTasks();
+                return;
+            }
+            status.textContent = next ? '' : this.text('sessionCompleted');
+            this.renderTasks();
+            document.getElementById('studySessionTitle').focus();
+        };
+        document.getElementById('studySessionEnd').onclick = () => {
+            if (window.confirm(this.text('confirmEndSession')) && this.saveSession(null)) {
+                status.textContent = '';
+                document.getElementById('studySessionTitle').focus();
+            }
+        };
+    }
+
+    planResource(resource) {
+        StudyHome.openTab('tools');
+        StudyHome.selectTool('tool-tasks');
+        const existing = this.tasks.find(task => !task.completed &&
+            task.source?.kind === resource.kind && task.source.id === resource.id);
+        if (existing) {
+            const row = [...document.querySelectorAll('#studyTaskList [data-task-action="open"]')]
+                .find(button => button.dataset.taskId === existing.id);
+            row?.focus();
+            return;
+        }
+
+        document.getElementById('studyTaskForm').reset();
+        this.taskSource = { kind: resource.kind, id: resource.id };
+        document.getElementById('studyTaskCancel').hidden = false;
+        const title = document.getElementById('studyTaskTitle');
+        title.value = resource.title.slice(0, title.maxLength);
+        title.focus();
+    }
+
     reloadDecks(scopeChanged = false) {
         const decks = this.storage.get('flashcardDecks', []);
         this.decks = Array.isArray(decks)
@@ -99,12 +229,54 @@ window.StudyToolsManager = class StudyToolsManager {
         if (scopeChanged) {
             document.getElementById('flashcardDeckForm').reset();
             document.getElementById('flashcardForm').reset();
+            this.clearNoteDraft();
             const prompt = document.getElementById('flashcardPrompt');
             if (prompt.open) prompt.close();
             this.promptCard = null;
             this.resumeAfterPrompt = false;
         }
         this.renderDecks();
+    }
+
+    prepareNoteFlashcard(note) {
+        const form = document.getElementById('flashcardForm');
+        if (form.querySelector('[type="submit"]').disabled) return;
+        document.getElementById('closeVideoModal').click();
+        document.querySelector('.tab-btn[data-tab="tools"]').click();
+        StudyHome.selectTool('tool-cards');
+        form.reset();
+        this.noteDraft = { image: note.image, videoId: note.video.videoId, seconds: note.seconds };
+        document.getElementById('flashcardBack').value = note.text || '';
+        document.getElementById('flashcardBack').maxLength = 3000;
+        document.getElementById('flashcardNoteDraft').classList.remove('hidden');
+        StudyImages.render(document.getElementById('flashcardNoteImage'), note.image, this.text('backImage'));
+        const deckSelect = document.getElementById('flashcardDeckSelect');
+        deckSelect.value = this.selectedDeckId;
+        const field = document.getElementById(this.decks.length ? 'flashcardFront' : 'flashcardDeckName');
+        field.focus();
+        field.scrollIntoView({ block: 'center' });
+    }
+
+    clearNoteDraft() {
+        this.noteDraft = null;
+        document.getElementById('flashcardBack').maxLength = 1000;
+        document.getElementById('flashcardNoteDraft').classList.add('hidden');
+        document.getElementById('flashcardNoteImage').replaceChildren();
+    }
+
+    addFlashcardSource(container, source) {
+        if (!source || !/^[a-z0-9_-]{11}$/i.test(source.videoId)) return;
+        const link = document.createElement('a');
+        const url = new URL('https://www.youtube.com/watch');
+        url.searchParams.set('v', source.videoId);
+        if (Number.isFinite(source.seconds) && source.seconds >= 0) {
+            url.searchParams.set('t', String(source.seconds));
+        }
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = this.text(Number.isFinite(source.seconds) ? 'watchFlashcardMoment' : 'openNoteVideo');
+        container.appendChild(link);
     }
 
     saveDecks() {
@@ -117,29 +289,74 @@ window.StudyToolsManager = class StudyToolsManager {
     }
 
     bindEvents() {
+        document.getElementById('cancelFlashcardNote').addEventListener('click', () => {
+            const form = document.getElementById('flashcardForm');
+            if (form.querySelector('[type="submit"]').disabled) return;
+            form.reset();
+            document.getElementById('flashcardDeckSelect').value = this.selectedDeckId;
+            this.clearNoteDraft();
+        });
         document.getElementById('studyTaskForm').addEventListener('submit', event => {
             event.preventDefault();
             const title = document.getElementById('studyTaskTitle').value;
             if (!title.trim()) return;
             const scheduledAt = document.getElementById('studyTaskDate').value;
-            this.tasks.unshift({
-                id: this.makeId(),
-                title,
-                scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
-                completed: false
-            });
-            this.storage.set('studyTasks', this.tasks);
+            const existing = this.tasks.find(task => task.id === this.editingTaskId);
+            if (this.editingTaskId && !existing) {
+                document.getElementById('studyTaskStatus').textContent = this.text('taskSaveFailed');
+                return;
+            }
+            const task = {
+                ...(existing || { id: this.makeId(), completed: false }),
+                title: title.trim(),
+                scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null
+            };
+            if (this.taskSource) task.source = this.taskSource;
+            const tasks = existing ? this.tasks.map(item => item.id === existing.id ? task : item) : [task, ...this.tasks];
+            const message = document.getElementById('studyTaskStatus');
+            if (!this.storage.set('studyTasks', tasks)) {
+                message.textContent = this.text('taskSaveFailed');
+                return;
+            }
+            this.tasks = tasks;
+            this.taskSource = null;
+            message.textContent = this.text(existing ? 'taskUpdated' : 'taskSaved');
             event.currentTarget.reset();
             this.renderTasks();
         });
-        document.getElementById('studyTaskList').addEventListener('click', event => {
+        document.getElementById('studyTaskForm').addEventListener('reset', () => {
+            this.taskSource = null;
+            this.editingTaskId = null;
+            document.getElementById('studyTaskCancel').hidden = true;
+            document.getElementById('studyTaskSubmit').dataset.i18n = 'addTask';
+            document.getElementById('studyTaskSubmit').textContent = this.text('addTask');
+        });
+        document.getElementById('studyTaskLists').addEventListener('click', event => {
             const button = event.target.closest('button[data-task-action]');
             if (!button) return;
             const task = this.tasks.find(item => item.id === button.dataset.taskId);
             if (!task) return;
-            if (button.dataset.taskAction === 'toggle') task.completed = !task.completed;
-            else this.tasks = this.tasks.filter(item => item.id !== task.id);
-            this.storage.set('studyTasks', this.tasks);
+            if (button.dataset.taskAction === 'open') {
+                if (!StudyHome.openTaskResource(task.source)) {
+                    document.getElementById('studyTaskStatus').textContent = this.text('taskResourceUnavailable');
+                }
+                return;
+            }
+            if (button.dataset.taskAction === 'edit') {
+                this.editTask(task);
+                return;
+            }
+            const tasks = button.dataset.taskAction === 'toggle'
+                ? this.tasks.map(item => item.id === task.id ? { ...item, completed: !item.completed } : item)
+                : this.tasks.filter(item => item.id !== task.id);
+            if (!this.storage.set('studyTasks', tasks)) {
+                document.getElementById('studyTaskStatus').textContent = this.text('taskSaveFailed');
+                return;
+            }
+            if (this.editingTaskId === task.id && button.dataset.taskAction === 'delete') {
+                document.getElementById('studyTaskForm').reset();
+            }
+            this.tasks = tasks;
             this.renderTasks();
         });
         document.getElementById('focusStart').addEventListener('click', () => this.startTimer());
@@ -177,6 +394,8 @@ window.StudyToolsManager = class StudyToolsManager {
             if (submit.disabled) return;
             submit.disabled = true;
             let images;
+            const scope = this.storage.getStoragePrefix();
+            const noteDraft = this.noteDraft;
             try {
                 images = await Promise.all([
                     StudyImages.read(document.getElementById('flashcardFrontImage').files[0]),
@@ -188,12 +407,17 @@ window.StudyToolsManager = class StudyToolsManager {
             } finally {
                 submit.disabled = false;
             }
-            const [frontImage, backImage] = images;
+            if (scope !== this.storage.getStoragePrefix()) return;
+            const [frontImage, uploadedBackImage] = images;
+            const backImage = uploadedBackImage || noteDraft?.image;
+            const videoSource = noteDraft && { videoId: noteDraft.videoId, seconds: noteDraft.seconds };
             const currentDeck = this.decks.find(item => item.id === deck.id);
             if (!currentDeck || !(front.trim() || frontImage) || !(back.trim() || backImage)) return;
-            currentDeck.cards.push({ id: this.makeId(), front, back, frontImage, backImage, status: 'review' });
+            currentDeck.cards.push({ id: this.makeId(), front, back, frontImage, backImage, videoSource, status: 'review' });
             if (!this.saveDecks()) return;
             form.reset();
+            this.clearNoteDraft();
+            document.getElementById('flashcardDeckSelect').value = this.selectedDeckId;
             this.renderCards();
             this.checkPendingPrompt();
         });
@@ -231,15 +455,39 @@ window.StudyToolsManager = class StudyToolsManager {
         document.addEventListener('reset', event => this.dirtyForms.delete(event.target));
     }
 
+    editTask(task) {
+        document.getElementById('studyTaskForm').reset();
+        this.editingTaskId = task.id;
+        const title = document.getElementById('studyTaskTitle');
+        title.value = task.title;
+        const date = new Date(task.scheduledAt);
+        if (task.scheduledAt && Number.isFinite(date.getTime())) {
+            const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+            document.getElementById('studyTaskDate').value = local.toISOString().slice(0, 16);
+        }
+        const submit = document.getElementById('studyTaskSubmit');
+        submit.dataset.i18n = 'saveChanges';
+        submit.textContent = this.text('saveChanges');
+        document.getElementById('studyTaskCancel').hidden = false;
+        title.focus();
+    }
+
     renderTasks() {
+        this.renderSession();
         const container = document.getElementById('studyTaskList');
+        const completedList = document.getElementById('completedStudyTaskList');
+        const completedGroup = document.getElementById('completedStudyTasks');
+        const completedCount = this.tasks.filter(task => task.completed).length;
         container.replaceChildren();
-        if (!this.tasks.length) {
+        completedList.replaceChildren();
+        completedGroup.hidden = completedCount === 0;
+        if (!completedCount) completedGroup.open = false;
+        document.getElementById('completedStudyTasksLabel').textContent = this.text('completedStudyTasks', { count: completedCount });
+        if (completedCount === this.tasks.length) {
             const empty = document.createElement('p');
             empty.className = 'empty-inline';
-            empty.textContent = this.text('noTasks');
+            empty.textContent = this.text(this.tasks.length ? 'noPendingStudyTasks' : 'noTasks');
             container.appendChild(empty);
-            return;
         }
         this.tasks.forEach(task => {
             const row = document.createElement('div');
@@ -259,7 +507,9 @@ window.StudyToolsManager = class StudyToolsManager {
             }
             const actions = document.createElement('div');
             actions.className = 'focus-actions';
-            [['toggle', task.completed ? 'reopenTask' : 'completeTask'], ['delete', 'deleteTask']]
+            const controls = [['toggle', task.completed ? 'reopenTask' : 'completeTask'], ['edit', 'editStudyTask'], ['delete', 'deleteTask']];
+            if (task.source) controls.unshift(['open', 'openStudyResource']);
+            controls
                 .forEach(([action, key]) => {
                     const button = document.createElement('button');
                     button.type = 'button';
@@ -270,7 +520,7 @@ window.StudyToolsManager = class StudyToolsManager {
                     actions.appendChild(button);
                 });
             row.append(details, actions);
-            container.appendChild(row);
+            (task.completed ? completedList : container).appendChild(row);
         });
     }
 
@@ -475,6 +725,7 @@ window.StudyToolsManager = class StudyToolsManager {
             back.textContent = card.back;
             answerSide.append(answerLabel, back);
             StudyImages.render(answerSide, card.backImage, this.text('backImage'));
+            this.addFlashcardSource(answerSide, card.videoSource);
             const status = document.createElement('small');
             status.className = 'flashcard-status';
             status.textContent = this.text(card.status === 'known' ? 'known' : 'needsReviewStatus');
@@ -495,6 +746,60 @@ window.StudyToolsManager = class StudyToolsManager {
             container.appendChild(row);
         });
         document.getElementById('reviewFlashcards').disabled = !this.allCards().length;
+    }
+
+    async renderFocusLeaderboard(optIn) {
+        const status = document.getElementById('focusLeaderboardStatus');
+        const button = document.getElementById('focusLeaderboardJoin');
+        const list = document.getElementById('focusLeaderboardList');
+        const backend = window.PortalBackend;
+        const userId = backend?.user?.id;
+        const generation = this.leaderboardGeneration = (this.leaderboardGeneration || 0) + 1;
+        const isCurrent = () => generation === this.leaderboardGeneration && userId === backend?.user?.id;
+        button.hidden = true;
+        list.replaceChildren();
+        if (!userId) {
+            status.textContent = this.text('focusLeaderboardSignIn');
+            return;
+        }
+
+        status.textContent = this.text('focusLeaderboardLoading');
+        try {
+            if (typeof optIn === 'boolean') {
+                const { error } = await backend.client.rpc('set_focus_leaderboard_membership', { p_join: optIn });
+                if (error) throw error;
+                if (!isCurrent()) return;
+            }
+            const { data, error } = await backend.client.rpc('get_focus_leaderboard');
+            if (error) throw error;
+            if (!isCurrent()) return;
+            button.textContent = this.text(data.joined ? 'focusLeaderboardLeave' : 'focusLeaderboardJoin');
+            button.onclick = () => this.renderFocusLeaderboard(!data.joined);
+            button.hidden = false;
+            status.textContent = data.rows.length ? '' : this.text('focusLeaderboardEmpty');
+            if (data.my_place && !data.rows.some(entry => entry.mine)) {
+                status.textContent = this.text('focusLeaderboardMyRank', {
+                    place: data.my_place, minutes: data.my_minutes
+                });
+            }
+            for (const entry of data.rows) {
+                const row = document.createElement('li');
+                const name = document.createElement('span');
+                if (Number.isInteger(entry.place)) row.value = entry.place;
+                const displayName = entry.display_name || this.text('focusLeaderboardLearner');
+                name.textContent = entry.mine ? displayName + ' (' + this.text('focusLeaderboardYou') + ')' : displayName;
+                const score = document.createElement('strong');
+                score.textContent = this.text('focusLeaderboardMinutes', { minutes: entry.minutes });
+                row.append(name, score);
+                list.append(row);
+            }
+        } catch {
+            if (!isCurrent()) return;
+            status.textContent = this.text('focusLeaderboardFailed');
+            button.textContent = this.text('focusLeaderboardRetry');
+            button.onclick = () => this.renderFocusLeaderboard();
+            button.hidden = false;
+        }
     }
 
     renderProgress() {
@@ -549,6 +854,9 @@ window.StudyToolsManager = class StudyToolsManager {
         if (this.isRunning) this.pauseTimer();
         document.getElementById('flashcardPromptFront').textContent = card.front;
         document.getElementById('flashcardPromptBack').textContent = card.back;
+        const source = document.getElementById('flashcardPromptSource');
+        source.replaceChildren();
+        this.addFlashcardSource(source, card.videoSource);
         StudyImages.render(document.querySelector('.flashcard-prompt-question'), card.frontImage, this.text('frontImage'));
         StudyImages.render(document.querySelector('.flashcard-prompt-response'), card.backImage, this.text('backImage'));
         document.getElementById('flashcardPromptAnswer').classList.add('hidden');
