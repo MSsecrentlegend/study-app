@@ -272,6 +272,11 @@ window.VideoNotes = class VideoNotes {
             }
             actions.appendChild(this.button(PortalUI.text('turnNoteIntoFlashcard'),
                 () => window.studyTools.prepareNoteFlashcard(note)));
+            actions.appendChild(this.button(PortalUI.text('planResource'), () => {
+                if (inPlayer) document.getElementById('closeVideoModal').click();
+                const excerpt = note.text.trim().replace(/\s+/g, ' ').slice(0, 70) || note.video.title;
+                window.studyTools.planResource({ kind: 'note', id: note.id, title: PortalUI.text('studyNoteTask', { title: excerpt }) });
+            }));
             row.appendChild(text);
             StudyImages.render(row, note.image, PortalUI.text('noteImage'));
             row.appendChild(actions);

@@ -252,6 +252,13 @@
                 <section id="dashboard" class="tab-pane active">
                     <div class="progress-container">
                         <section class="study-home">
+                            <div class="home-session-card">
+                                <div>
+                                    <h2 data-i18n="studySession">Study session</h2>
+                                    <p id="homeStudySessionDetail"></p>
+                                </div>
+                                <button id="homeStudySession" class="btn btn-primary" type="button" data-i18n="startSession">Start session</button>
+                            </div>
                             <div class="resume-panel" hidden>
                                 <div class="resume-copy">
                                     <span data-i18n="lastActivity">Last activity</span>
@@ -261,7 +268,10 @@
                                 </div>
                             </div>
                             <button id="homeDueExam" class="deadline-row" hidden type="button"></button>
-                            <button id="homeStudySession" class="deadline-row" type="button" hidden></button>
+                            <details id="homeSavedResources" class="saved-resources">
+                                <summary data-i18n="savedResources">Saved videos and files</summary>
+                                <div id="savedResourceList" class="study-task-list"></div>
+                            </details>
                             <h2 data-i18n="subjectShelf">Subjects</h2>
                             <div id="subjectShelf"></div>
                         </section>
@@ -306,30 +316,42 @@
                 <section id="tools" class="tab-pane">
                     <div class="section-heading"><div><p class="page-eyebrow" data-i18n="tools">TOOLS</p><h2 data-i18n="tools">Tools</h2><p data-i18n="toolsIntro">Plan your study, focus, and review.</p></div></div>
                     <div class="tool-shortcuts"><button type="button" data-study-tool="tool-tasks" data-i18n="studyTasks">Study tasks</button><button type="button" data-study-tool="tool-focus" data-i18n="focusTimer">Focus timer</button><button type="button" data-study-tool="tool-progress" data-i18n="progressOverview">Progress</button><button type="button" data-study-tool="tool-cards" data-i18n="myFlashcards">Flashcards</button><button type="button" data-study-tool="tool-notes" data-i18n="videoNotes">Video notes</button></div>
+                    <div id="toolSessionReturn" class="tool-session-return" hidden>
+                        <p id="toolSessionCurrent"></p>
+                        <button id="returnToStudySession" class="btn btn-secondary" type="button" data-i18n="backToStudySession">Back to study session</button>
+                    </div>
                     <div class="tools-grid">
                         <article class="dashboard-panel tool-panel" id="tool-tasks">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="studyPlanner">STUDY PLANNER</p><h3 data-i18n="studyTasks">Study tasks</h3></div></div>
                             <section class="study-session-panel" aria-labelledby="studySessionTitle">
                                 <h4 id="studySessionTitle" tabindex="-1" data-i18n="studySession">Study session</h4>
                                 <form id="studySessionForm">
+                                    <p id="nextStudyTask" hidden></p>
                                     <p data-i18n="chooseSessionTasks">Choose tasks in the order you want to study them.</p>
                                     <div id="studySessionChoices"></div>
                                     <button id="studySessionStart" class="btn btn-primary" type="submit" data-i18n="startSession">Start session</button>
                                 </form>
                                 <div id="studySessionStep" hidden>
-                                    <p id="studySessionProgress"></p>
-                                    <strong id="studySessionTask"></strong>
+                                    <p id="studySessionProgress" aria-live="polite"></p>
+                                    <div id="studySessionHeading"><strong id="studySessionTask" dir="auto"></strong></div>
+                                    <div id="studySessionAttachments" class="task-attachments"></div>
                                     <div class="focus-actions">
+                                        <button id="studySessionPrevious" class="btn btn-secondary" type="button" data-i18n="previousStudyStep">Previous step</button>
                                         <button id="studySessionOpen" class="btn btn-secondary" type="button" data-i18n="openStudyResource">Open resource</button>
+                                        <button id="studySessionFocus" class="btn btn-secondary" type="button" data-i18n="focusTimer">Focus timer</button>
                                         <button id="studySessionDone" class="btn btn-primary" type="button" data-i18n="completeSessionStep">Complete step</button>
                                         <button id="studySessionEnd" class="btn btn-secondary" type="button" data-i18n="endSession">End session</button>
                                     </div>
+                                    <ol id="studySessionQueue" class="study-session-queue"></ol>
                                 </div>
                                 <p id="studySessionStatus" class="form-message" role="status"></p>
                             </section>
                             <form id="studyTaskForm" class="tool-form">
                                 <label><span data-i18n="taskTitle">Task</span><input id="studyTaskTitle" type="text" maxlength="160" required data-i18n-placeholder="taskTitlePlaceholder"></label>
                                 <label><span data-i18n="scheduleFor">Schedule for</span><input id="studyTaskDate" type="datetime-local"></label>
+                                <label><span data-i18n="taskLinks">Links (one per line)</span><textarea id="studyTaskLinks" rows="2" maxlength="2000" dir="ltr"></textarea></label>
+                                <label><span data-i18n="taskScreenshot">Screenshot</span><input id="studyTaskScreenshot" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                                <label id="studyTaskRemoveScreenshotLabel" hidden><input id="studyTaskRemoveScreenshot" type="checkbox"><span data-i18n="removeTaskScreenshot">Remove current screenshot</span></label>
                                 <button id="studyTaskSubmit" class="btn btn-primary" type="submit" data-i18n="addTask">Add task</button>
                             <button id="studyTaskCancel" class="btn btn-secondary" type="reset" data-i18n="cancel" hidden>Cancel</button>
                             </form>
@@ -352,6 +374,7 @@
                                 <label><span data-i18n="flashcardInterval">Flashcard prompt interval (minutes)</span><input id="flashcardInterval" type="number" min="1" max="180" required></label>
                                 <button class="btn btn-secondary" type="submit" data-i18n="saveSettings">Save settings</button>
                             </form>
+                            <button id="focusViewProgress" class="btn btn-secondary" type="button" data-i18n="progressOverview">Progress overview</button>
                         </article>
                         <article class="dashboard-panel tool-panel" id="tool-progress">
                             <div class="panel-heading"><div><p class="page-eyebrow" data-i18n="studyProgress">STUDY PROGRESS</p><h3 data-i18n="progressOverview">Progress overview</h3></div></div>
@@ -359,6 +382,7 @@
                                 <div><strong id="toolsStudyTime">0</strong><span data-i18n="studyMinutes">Study minutes</span></div>
                                 <div><strong id="toolsFocusSessions">0</strong><span data-i18n="completedFocusSessions">Focus sessions</span></div>
                                 <div><strong id="toolsStudyStreak">0</strong><span data-i18n="streakDays">Day streak</span></div>
+                                <div><strong id="toolsCompletedTasks">0</strong><span data-i18n="studyTasksCompleted">Completed tasks</span></div>
                             </div>
                             <section class="focus-leaderboard" aria-labelledby="focusLeaderboardTitle">
                                 <div class="focus-leaderboard-header">
@@ -392,7 +416,7 @@
                                 <label><span data-i18n="backImage">Answer image</span><input id="flashcardBackImage" type="file" class="attachment-picker" accept="image/png,image/jpeg,image/webp"></label>
                                 <button class="btn btn-primary" type="submit" data-i18n="addFlashcard">Add flashcard</button>
                             </form>
-                            <div class="flashcard-actions"><button id="reviewFlashcards" class="btn btn-secondary" type="button" data-i18n="reviewCards">Review cards</button><span id="flashcardCount" class="form-hint"></span></div>
+                            <div class="flashcard-actions"><button id="reviewFlashcards" class="btn btn-secondary" type="button" data-i18n="reviewCards">Review cards</button><button id="planFlashcardDeck" class="btn btn-secondary" type="button" data-i18n="planFlashcardDeck" disabled>Add deck to study tasks</button><span id="flashcardCount" class="form-hint"></span></div>
                             <p id="toolFeedback" class="form-message" role="status" aria-live="polite"></p>
                             <div id="flashcardList" class="flashcard-list"></div>
                         </article>
@@ -595,4 +619,3 @@
     </script>
 </body>
 </html>
- 

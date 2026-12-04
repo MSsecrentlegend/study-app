@@ -718,7 +718,8 @@ class FilesManager {
             download.rel = 'noopener noreferrer';
             download.textContent = PortalUI.text('downloadFile');
             download.addEventListener('click', () => this.trackDownload(file));
-            actions.append(view, download, StudyHome.planButton('file', file.objectPath || file.url, file.name));
+            const id = file.objectPath || file.url;
+            actions.append(view, download, StudyHome.saveButton('file', id, file.name), StudyHome.planButton('file', id, file.name));
             card.append(icon, details, actions);
             if (PortalBackend.configured && PortalBackend.isAdmin()) {
                 const adminActions = document.createElement('div');
@@ -1045,6 +1046,13 @@ const PORTAL_TRANSLATIONS = {
         fileUpdated: 'File updated.', fileDeleted: 'File deleted.',
         tools: 'Tools', toolsIntro: 'Plan your study, focus, and review.',
         studyPlanner: 'STUDY PLANNER', studyTasks: 'Study tasks', taskTitle: 'Task',
+        backToStudySession: 'Back to study session', currentStudyTask: 'Active step: {title}', studyTasksCompleted: 'Completed tasks', planFlashcardDeck: 'Add deck to study tasks', reviewDeckTask: 'Review flashcards: {title}', studyNoteTask: 'Review video note: {title}',
+        homeSessionHint: 'Choose tasks and work through them one step at a time.', nextStudyTask: 'Next task: {title}',
+        previousStudyStep: 'Previous step', nextStudyStep: 'Next step', finishStudySession: 'Finish session',
+        taskLinks: 'Links (one per line)', taskScreenshot: 'Screenshot', removeTaskScreenshot: 'Remove current screenshot',
+        invalidTaskLinks: 'Enter one full link per line, starting with https:// or http://.',
+        savedResources: 'Saved videos and files', saveStudyResource: 'Save for later', removeSavedResource: 'Remove from saved',
+        noSavedResources: 'Save videos or files from the Library to find them here.', savedResourceFailed: 'Could not update your saved items. Try again.',
         taskTitlePlaceholder: 'What would you like to study?', scheduleFor: 'Schedule for',
         addTask: 'Add task', completeTask: 'Mark complete', reopenTask: 'Mark incomplete',
         deleteTask: 'Delete task', noTasks: 'No study tasks yet.', taskScheduled: 'Scheduled',
@@ -1227,6 +1235,13 @@ const PORTAL_TRANSLATIONS = {
         fileUpdated: 'تم تحديث الملف.', fileDeleted: 'تم حذف الملف.',
         tools: 'الأدوات', toolsIntro: 'خطط لدراستك وركّز وراجع ما تعلمته.',
         studyPlanner: 'مخطط الدراسة', studyTasks: 'مهام الدراسة', taskTitle: 'المهمة',
+        backToStudySession: 'العودة إلى جلسة الدراسة', currentStudyTask: 'الخطوة الحالية: {title}', studyTasksCompleted: 'المهام المكتملة', planFlashcardDeck: 'أضف المجموعة إلى مهام الدراسة', reviewDeckTask: 'راجع البطاقات: {title}', studyNoteTask: 'راجع ملاحظة الفيديو: {title}',
+        homeSessionHint: 'اختر المهام وأنجزها خطوة بخطوة.', nextStudyTask: 'المهمة التالية: {title}',
+        previousStudyStep: 'الخطوة السابقة', nextStudyStep: 'الخطوة التالية', finishStudySession: 'أكمل الجلسة',
+        taskLinks: 'الروابط (رابط واحد في كل سطر)', taskScreenshot: 'لقطة شاشة', removeTaskScreenshot: 'حذف لقطة الشاشة الحالية',
+        invalidTaskLinks: 'أدخل رابطًا كاملًا في كل سطر يبدأ بـ https:// أو http://.',
+        savedResources: 'الفيديوهات والملفات المحفوظة', saveStudyResource: 'احفظ لوقت لاحق', removeSavedResource: 'أزل من المحفوظات',
+        noSavedResources: 'احفظ الفيديوهات أو الملفات من المكتبة لتجدها هنا.', savedResourceFailed: 'تعذر تحديث العناصر المحفوظة. حاول مرة أخرى.',
         taskTitlePlaceholder: 'ما الموضوع الذي تريد دراسته؟', scheduleFor: 'موعد الدراسة',
         addTask: 'إضافة مهمة', completeTask: 'تحديد كمكتملة', reopenTask: 'إعادة فتح المهمة',
         deleteTask: 'حذف المهمة', noTasks: 'لا توجد مهام دراسية بعد.', taskScheduled: 'الموعد',
@@ -2213,7 +2228,10 @@ window.PortalUI = {
             info.append(title, subject);
             button.append(thumbnail, info);
             button.addEventListener('click', () => this.openVideo(video));
-            article.append(button, StudyHome.planButton('video', video.videoId, video.title));
+            const actions = document.createElement('div');
+            actions.className = 'video-study-actions';
+            actions.append(StudyHome.saveButton('video', video.videoId, video.title), StudyHome.planButton('video', video.videoId, video.title));
+            article.append(button, actions);
             if (PortalBackend.configured && PortalBackend.isAdmin()) {
                 const adminActions = document.createElement('div');
                 adminActions.className = 'video-admin-actions';

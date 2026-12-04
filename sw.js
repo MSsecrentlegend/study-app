@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'luma-portal-';
-const CACHE_VERSION = CACHE_PREFIX + 'v72';
+const CACHE_VERSION = CACHE_PREFIX + 'v76';
 const SHELL = [
     'index.html', 'study-home.js', 'assets/Arabic.jpg', 'assets/History.jpg', 'assets/English.jpg', 'assets/pdfjs/pdf.min.mjs', 'assets/pdfjs/pdf.worker.min.mjs', 'style.css', 'script.js', 'study-tools.js', 'portal-backend.js', 'video-notes.js',
     'supabase-config.js', 'manifest.json', 'Pic.png', '192.png', '512.png'

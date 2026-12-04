@@ -14,7 +14,7 @@ window.PortalBackend = {
     progressSyncTimer: null,
     progressReadyFor: null,
     progressUpload: null,
-    personalToolKeys: ['flashcardDecks', 'selectedFlashcardDeck', 'videoNotes'],
+    personalToolKeys: ['flashcardDecks', 'selectedFlashcardDeck', 'videoNotes', 'studyTasks'],
     chatPollTimer: null,
     announcementPollTimer: null,
     sessionUpdateId: 0,
@@ -446,6 +446,7 @@ window.PortalBackend = {
             this.suppressProgressSync = false;
         }
         this.progressReadyFor = userId;
+        window.studyTools?.reloadTasks(false);
         window.studyTools?.reloadDecks();
         window.videoNotes?.refresh();
         this.ui.refreshAfterSync();

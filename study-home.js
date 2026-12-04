@@ -74,6 +74,7 @@ const StudyHome = {
             button.setAttribute('aria-controls', button.dataset.studyTool);
             document.getElementById(button.dataset.studyTool).hidden = !active;
         }
+        window.studyTools?.renderSessionReturn();
     },
 
     openTab(tab) {
@@ -91,18 +92,94 @@ const StudyHome = {
         return button;
     },
 
-    openTaskResource(source) {
+    savedResources() {
+        const saved = PortalUI.storage.get('savedStudyResources', []);
+        return Array.isArray(saved) ? saved.filter(item => item && (item.kind === 'video' || item.kind === 'file')) : [];
+    },
+
+    saveButton(kind, id, title) {
+        const resource = { kind, id: String(id), title };
+        const match = item => item.kind === kind && item.id === resource.id;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary save-study-resource';
+        button.dataset.resourceKind = kind;
+        button.dataset.resourceId = resource.id;
+        const update = (control, saved) => {
+            control.textContent = PortalUI.text(saved ? 'removeSavedResource' : 'saveStudyResource');
+            control.setAttribute('aria-label', `${control.textContent} · ${title}`);
+        };
+        update(button, this.savedResources().some(match));
+        button.onclick = () => {
+            const saved = this.savedResources();
+            const hasResource = saved.some(match);
+            const next = hasResource ? saved.filter(item => !match(item)) : [resource, ...saved];
+            if (!PortalUI.storage.set('savedStudyResources', next)) {
+                window.alert(PortalUI.text('savedResourceFailed'));
+                return;
+            }
+            update(button, !hasResource);
+            for (const control of document.querySelectorAll('.save-study-resource')) {
+                if (control.dataset.resourceKind === kind && control.dataset.resourceId === resource.id) {
+                    update(control, !hasResource);
+                }
+            }
+            if (button.closest('#savedResourceList')) {
+                this.renderSavedResources();
+                document.querySelector('#homeSavedResources summary').focus();
+            }
+        };
+        return button;
+    },
+
+    renderSavedResources() {
+        const list = document.getElementById('savedResourceList');
+        const saved = this.savedResources();
+        list.replaceChildren();
+        if (!saved.length) list.textContent = PortalUI.text('noSavedResources');
+        for (const resource of saved) {
+            const item = resource.kind === 'video' ? this.findVideo(resource) : this.findFile(resource);
+            const title = item?.title || item?.name || resource.title;
+            const row = document.createElement('div');
+            row.className = 'study-task-row';
+            const name = document.createElement('strong');
+            name.textContent = title;
+            const actions = document.createElement('div');
+            actions.className = 'focus-actions';
+            if (item) {
+                const open = document.createElement('button');
+                open.type = 'button';
+                open.className = 'btn btn-secondary';
+                open.textContent = PortalUI.text('openStudyResource');
+                open.onclick = () => this.openTaskResource(resource);
+                actions.append(open, this.planButton(resource.kind, resource.id, title));
+            }
+            actions.append(this.saveButton(resource.kind, resource.id, title));
+            row.append(name, actions);
+            list.append(row);
+        }
+    },
+
+    openTaskResource(source, { stayOnStep = false } = {}) {
+        if (source.kind === 'deck') return window.studyTools.openTaskDeck(source.id);
+        if (source.kind === 'note') {
+            const note = window.videoNotes?.getNotes().find(item => item.id === source.id);
+            if (!note?.video?.videoId) return false;
+            const video = this.findVideo({ id: note.video.videoId }) || note.video;
+            PortalUI.openVideo(video, note.seconds ?? undefined);
+            return true;
+        }
         if (source.kind === 'video') {
             const video = this.findVideo(source);
             if (!video) return false;
-            this.openTab('videos');
+            if (!stayOnStep) this.openTab('videos');
             PortalUI.openVideo(video);
             return true;
         }
         if (source.kind === 'file') {
             const file = this.findFile(source);
             if (!file) return false;
-            this.openTab('files');
+            if (!stayOnStep) this.openTab('files');
             FilesManager.openFile(file);
             return true;
         }
@@ -165,6 +242,7 @@ const StudyHome = {
 
     render() {
         if (!PortalUI.storage) return;
+        this.renderSavedResources();
         const shelf = document.getElementById('subjectShelf');
         const subjects = PortalUI.storage.get('subjects', DEFAULT_SUBJECTS);
         shelf.replaceChildren(...subjects.map(subject => {

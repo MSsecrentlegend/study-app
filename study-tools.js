@@ -87,10 +87,39 @@ window.StudyToolsManager = class StudyToolsManager {
             || `study-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }
 
-    reloadTasks() {
+    taskLink(value) {
+        try {
+            const url = new URL(value);
+            return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+        } catch {
+            return null;
+        }
+    }
+
+    renderTaskAttachments(container, task) {
+        container.replaceChildren();
+        for (const value of Array.isArray(task.links) ? task.links : []) {
+            const url = this.taskLink(value);
+            if (!url) continue;
+            const link = document.createElement('a');
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.dir = 'ltr';
+            link.textContent = value;
+            container.append(link);
+        }
+        StudyImages.render(container, task.screenshot, this.text('taskScreenshot'));
+    }
+
+    reloadTasks(resetDraft = true) {
         this.tasks = this.storage.get('studyTasks', []);
         this.tasks = Array.isArray(this.tasks)
             ? this.tasks.filter(task => task && typeof task.title === 'string') : [];
+        if (!resetDraft) {
+            this.renderTasks();
+            return;
+        }
         const saved = this.storage.get('studySession');
         this.session = Array.isArray(saved?.steps) && Number.isInteger(saved.index) &&
             saved.index >= 0 && saved.steps[saved.index]?.title ? saved : null;
@@ -113,6 +142,7 @@ window.StudyToolsManager = class StudyToolsManager {
     }
 
     renderSession() {
+        this.renderSessionReturn();
         const form = document.getElementById('studySessionForm');
         const step = this.session?.steps[this.session.index];
         const current = step && (this.tasks.find(task => task.id === step.id) || step);
@@ -120,17 +150,50 @@ window.StudyToolsManager = class StudyToolsManager {
         document.getElementById('studySessionStep').hidden = !current;
 
         const home = document.getElementById('homeStudySession');
-        home.hidden = !current;
+        const action = current ? 'resumeSession' : 'startSession';
+        home.dataset.i18n = action;
+        home.textContent = this.text(action);
+        const homeDetail = document.getElementById('homeStudySessionDetail');
+        homeDetail.textContent = this.text('homeSessionHint');
         if (current) {
             const progress = this.text('sessionStep', { step: this.session.index + 1, total: this.session.steps.length });
             document.getElementById('studySessionProgress').textContent = progress;
             document.getElementById('studySessionTask').textContent = current.title;
-            document.getElementById('studySessionOpen').hidden = !current.source;
-            home.textContent = [this.text('resumeSession'), progress, current.title].join(' · ');
+            const busy = this.advancingSession === this.session;
+            const done = document.getElementById('studySessionDone');
+            const doneAction = this.session.index === this.session.steps.length - 1 ? 'finishStudySession'
+                : current.completed ? 'nextStudyStep' : 'completeSessionStep';
+            done.dataset.i18n = doneAction;
+            done.textContent = this.text(doneAction);
+            done.disabled = busy;
+            document.getElementById('studySessionPrevious').disabled = busy || this.session.index === 0;
+            document.getElementById('studySessionEnd').disabled = busy;
+            const open = document.getElementById('studySessionOpen');
+            open.hidden = !current.source;
+            open.disabled = busy;
+            document.getElementById('studySessionFocus').disabled = busy;
+            this.renderTaskAttachments(document.getElementById('studySessionAttachments'), current);
+            document.getElementById('studySessionQueue').replaceChildren(...this.session.steps.map((entry, index) => {
+                const task = this.tasks.find(item => item.id === entry.id) || entry;
+                const row = document.createElement('li');
+                row.textContent = task.title;
+                row.classList.toggle('is-complete', Boolean(task.completed) && index !== this.session.index);
+                if (index === this.session.index) row.setAttribute('aria-current', 'step');
+                return row;
+            }));
+            homeDetail.textContent = `${progress} · ${current.title}`;
             return;
         }
 
+        document.getElementById('studySessionAttachments').replaceChildren();
+        document.getElementById('studySessionQueue').replaceChildren();
+
         const tasks = this.tasks.filter(task => !task.completed);
+        const next = tasks.filter(task => task.scheduledAt).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0] || tasks[0];
+        const nextLabel = document.getElementById('nextStudyTask');
+        nextLabel.hidden = !next;
+        nextLabel.textContent = next ? this.text('nextStudyTask', { title: next.title }) : '';
+        if (next) homeDetail.textContent = nextLabel.textContent;
         this.sessionSelection = this.sessionSelection.filter(id => tasks.some(task => task.id === id));
         const choices = document.getElementById('studySessionChoices');
         choices.replaceChildren();
@@ -147,6 +210,15 @@ window.StudyToolsManager = class StudyToolsManager {
         document.getElementById('studySessionStart').disabled = !this.sessionSelection.length;
     }
 
+    renderSessionReturn() {
+        const step = this.session?.steps[this.session.index];
+        const current = step && (this.tasks.find(task => task.id === step.id) || step);
+        const banner = document.getElementById('toolSessionReturn');
+        banner.hidden = !current || !document.getElementById('tool-tasks').hidden;
+        document.getElementById('toolSessionCurrent').textContent = current
+            ? this.text('currentStudyTask', { title: current.title }) : '';
+    }
+
     bindSession() {
         const status = document.getElementById('studySessionStatus');
         document.getElementById('studySessionChoices').addEventListener('change', event => {
@@ -157,7 +229,8 @@ window.StudyToolsManager = class StudyToolsManager {
         });
         document.getElementById('studySessionForm').addEventListener('submit', event => {
             event.preventDefault();
-            const steps = this.sessionSelection.map(id => this.tasks.find(task => task.id === id)).filter(Boolean);
+            const steps = this.sessionSelection.map(id => this.tasks.find(task => task.id === id)).filter(Boolean)
+                .map(({ id, title, source }) => ({ id, title, source }));
             if (!steps.length || this.session) return;
             status.textContent = '';
             if (this.saveSession({ steps, index: 0 })) document.getElementById('studySessionTitle').focus();
@@ -165,38 +238,95 @@ window.StudyToolsManager = class StudyToolsManager {
         document.getElementById('homeStudySession').onclick = () => {
             StudyHome.openTab('tools');
             StudyHome.selectTool('tool-tasks');
+            const target = this.session || this.tasks.some(task => !task.completed) ? 'studySessionTitle' : 'studyTaskTitle';
+            document.getElementById(target).focus();
+        };
+        document.getElementById('returnToStudySession').onclick = () => {
+            StudyHome.selectTool('tool-tasks');
             document.getElementById('studySessionTitle').focus();
+        };
+        document.getElementById('studySessionFocus').onclick = () => {
+            StudyHome.selectTool('tool-focus');
+            document.getElementById(this.isRunning ? 'focusPause' : 'focusStart').focus();
+        };
+        document.getElementById('focusViewProgress').onclick = () => {
+            StudyHome.selectTool('tool-progress');
+            document.querySelector('[data-study-tool="tool-progress"]').focus();
         };
         document.getElementById('studySessionOpen').onclick = () => {
             const step = this.session?.steps[this.session.index];
-            if (step?.source && !StudyHome.openTaskResource(step.source)) {
+            const source = (this.tasks.find(task => task.id === step?.id) || step)?.source;
+            if (source && !StudyHome.openTaskResource(source, { stayOnStep: true })) {
                 status.textContent = this.text('taskResourceUnavailable');
             }
         };
-        document.getElementById('studySessionDone').onclick = () => {
-            if (!this.session) return;
-            const { steps, index } = this.session;
-            const tasks = this.tasks.map(task => task.id === steps[index].id ? { ...task, completed: true } : task);
-            if (!this.storage.set('studyTasks', tasks)) {
-                status.textContent = this.text('taskSaveFailed');
-                return;
+        document.getElementById('studySessionPrevious').onclick = () => {
+            if (!this.session?.index || this.advancingSession === this.session) return;
+            status.textContent = '';
+            if (this.saveSession({ ...this.session, index: this.session.index - 1 })) {
+                this.animateSessionArrival();
+                document.getElementById('studySessionTitle').focus();
             }
-            this.tasks = tasks;
-            const next = index + 1 < steps.length ? { steps, index: index + 1 } : null;
-            if (!this.saveSession(next)) {
-                this.renderTasks();
-                return;
-            }
-            status.textContent = next ? '' : this.text('sessionCompleted');
-            this.renderTasks();
-            document.getElementById('studySessionTitle').focus();
         };
+        document.getElementById('studySessionDone').onclick = () => this.completeSessionStep();
         document.getElementById('studySessionEnd').onclick = () => {
             if (window.confirm(this.text('confirmEndSession')) && this.saveSession(null)) {
                 status.textContent = '';
                 document.getElementById('studySessionTitle').focus();
             }
         };
+    }
+
+    animateSessionArrival() {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        document.getElementById('studySessionHeading').animate?.(
+            [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+            { duration: 210, easing: 'ease-out' }
+        );
+    }
+
+    async completeSessionStep() {
+        const session = this.session;
+        if (!session || this.advancingSession === session) return;
+        const { steps, index } = session;
+        const current = this.tasks.find(task => task.id === steps[index].id);
+        const status = document.getElementById('studySessionStatus');
+        status.textContent = '';
+        if (current && !current.completed) {
+            const tasks = this.tasks.map(task => task === current ? { ...task, completed: true } : task);
+            if (!this.storage.set('studyTasks', tasks)) {
+                status.textContent = this.text('taskSaveFailed');
+                return;
+            }
+            this.tasks = tasks;
+            this.advancingSession = session;
+            this.renderTasks();
+            const title = document.getElementById('studySessionTask');
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && title.animate) {
+                const strike = title.animate([
+                    { backgroundSize: '0% 3px' },
+                    { backgroundSize: '100% 3px', offset: .8 },
+                    { backgroundSize: '100% 3px' }
+                ], { duration: 560, fill: 'forwards' });
+                try {
+                    await strike.finished;
+                } catch {
+                    // A cancelled animation should still allow the session to advance.
+                } finally {
+                    strike.cancel();
+                }
+            }
+            if (this.advancingSession === session) this.advancingSession = null;
+            if (this.session !== session) return;
+        }
+        const next = index + 1 < steps.length ? { ...session, index: index + 1 } : null;
+        if (this.saveSession(next)) {
+            status.textContent = next ? '' : this.text('sessionCompleted');
+            if (next) this.animateSessionArrival();
+            document.getElementById('studySessionTitle').focus();
+        } else {
+            this.renderSession();
+        }
     }
 
     planResource(resource) {
@@ -236,6 +366,19 @@ window.StudyToolsManager = class StudyToolsManager {
             this.resumeAfterPrompt = false;
         }
         this.renderDecks();
+    }
+
+    openTaskDeck(id) {
+        const deck = this.decks.find(item => item.id === id);
+        if (!deck) return false;
+        StudyHome.openTab('tools');
+        StudyHome.selectTool('tool-cards');
+        const select = document.getElementById('flashcardDeckSelect');
+        select.value = deck.id;
+        select.dispatchEvent(new Event('change'));
+        const review = document.getElementById('reviewFlashcards');
+        (deck.cards.length ? review : select).focus();
+        return true;
     }
 
     prepareNoteFlashcard(note) {
@@ -296,24 +439,59 @@ window.StudyToolsManager = class StudyToolsManager {
             document.getElementById('flashcardDeckSelect').value = this.selectedDeckId;
             this.clearNoteDraft();
         });
-        document.getElementById('studyTaskForm').addEventListener('submit', event => {
+        document.getElementById('studyTaskForm').addEventListener('submit', async event => {
             event.preventDefault();
+            if (this.taskDraftSaving) return;
+            const form = event.currentTarget;
+            const message = document.getElementById('studyTaskStatus');
             const title = document.getElementById('studyTaskTitle').value;
             if (!title.trim()) return;
+            const links = document.getElementById('studyTaskLinks').value.split(/\r?\n/)
+                .map(value => value.trim()).filter(Boolean);
+            if (links.some(value => !this.taskLink(value))) {
+                message.textContent = this.text('invalidTaskLinks');
+                return;
+            }
             const scheduledAt = document.getElementById('studyTaskDate').value;
-            const existing = this.tasks.find(task => task.id === this.editingTaskId);
-            if (this.editingTaskId && !existing) {
-                document.getElementById('studyTaskStatus').textContent = this.text('taskSaveFailed');
+            const date = scheduledAt ? new Date(scheduledAt) : null;
+            const editingId = this.editingTaskId;
+            const source = this.taskSource;
+            const file = document.getElementById('studyTaskScreenshot').files[0];
+            const removeScreenshot = document.getElementById('studyTaskRemoveScreenshot').checked;
+            const submit = document.getElementById('studyTaskSubmit');
+            let screenshot;
+            if (file) {
+                const draft = {};
+                this.taskDraftSaving = draft;
+                submit.disabled = true;
+                try {
+                    screenshot = await StudyImages.read(file);
+                } catch (error) {
+                    if (this.taskDraftSaving === draft) {
+                        this.taskDraftSaving = null;
+                        submit.disabled = false;
+                        message.textContent = error.message;
+                    }
+                    return;
+                }
+                if (this.taskDraftSaving !== draft) return;
+                this.taskDraftSaving = null;
+                submit.disabled = false;
+            }
+            const existing = this.tasks.find(task => task.id === editingId);
+            if ((editingId && !existing) || (date && !Number.isFinite(date.getTime()))) {
+                message.textContent = this.text('taskSaveFailed');
                 return;
             }
             const task = {
                 ...(existing || { id: this.makeId(), completed: false }),
                 title: title.trim(),
-                scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null
+                scheduledAt: date?.toISOString() || null,
+                links: [...new Set(links)],
+                screenshot: screenshot || (removeScreenshot ? null : existing?.screenshot) || null
             };
-            if (this.taskSource) task.source = this.taskSource;
+            if (source) task.source = source;
             const tasks = existing ? this.tasks.map(item => item.id === existing.id ? task : item) : [task, ...this.tasks];
-            const message = document.getElementById('studyTaskStatus');
             if (!this.storage.set('studyTasks', tasks)) {
                 message.textContent = this.text('taskSaveFailed');
                 return;
@@ -321,12 +499,15 @@ window.StudyToolsManager = class StudyToolsManager {
             this.tasks = tasks;
             this.taskSource = null;
             message.textContent = this.text(existing ? 'taskUpdated' : 'taskSaved');
-            event.currentTarget.reset();
+            form.reset();
             this.renderTasks();
         });
         document.getElementById('studyTaskForm').addEventListener('reset', () => {
             this.taskSource = null;
             this.editingTaskId = null;
+            this.taskDraftSaving = null;
+            document.getElementById('studyTaskSubmit').disabled = false;
+            document.getElementById('studyTaskRemoveScreenshotLabel').hidden = true;
             document.getElementById('studyTaskCancel').hidden = true;
             document.getElementById('studyTaskSubmit').dataset.i18n = 'addTask';
             document.getElementById('studyTaskSubmit').textContent = this.text('addTask');
@@ -346,7 +527,8 @@ window.StudyToolsManager = class StudyToolsManager {
                 this.editTask(task);
                 return;
             }
-            const tasks = button.dataset.taskAction === 'toggle'
+            const action = button.dataset.taskAction;
+            const tasks = action === 'toggle'
                 ? this.tasks.map(item => item.id === task.id ? { ...item, completed: !item.completed } : item)
                 : this.tasks.filter(item => item.id !== task.id);
             if (!this.storage.set('studyTasks', tasks)) {
@@ -358,6 +540,12 @@ window.StudyToolsManager = class StudyToolsManager {
             }
             this.tasks = tasks;
             this.renderTasks();
+            if (action === 'toggle') {
+                const destination = document.getElementById(task.completed ? 'studyTaskList' : 'completedStudyTasks');
+                const toggles = destination.querySelectorAll('[data-task-action="toggle"]');
+                const updated = [...toggles].find(control => control.dataset.taskId === task.id);
+                (task.completed || destination.open ? updated : destination.querySelector('summary'))?.focus();
+            }
         });
         document.getElementById('focusStart').addEventListener('click', () => this.startTimer());
         document.getElementById('focusPause').addEventListener('click', () => this.pauseTimer());
@@ -438,6 +626,11 @@ window.StudyToolsManager = class StudyToolsManager {
             this.renderCards();
         });
         document.getElementById('reviewFlashcards').addEventListener('click', () => this.openRandomCard(false));
+        document.getElementById('planFlashcardDeck').addEventListener('click', () => {
+            const deck = this.decks.find(item => item.id === this.selectedDeckId);
+            if (!deck?.cards.length) return;
+            this.planResource({ kind: 'deck', id: deck.id, title: this.text('reviewDeckTask', { title: deck.title }) });
+        });
         document.getElementById('flashcardPromptReveal').addEventListener('click', () => {
             document.getElementById('flashcardPromptAnswer').classList.remove('hidden');
             document.getElementById('flashcardPromptReveal').classList.add('hidden');
@@ -460,6 +653,8 @@ window.StudyToolsManager = class StudyToolsManager {
         this.editingTaskId = task.id;
         const title = document.getElementById('studyTaskTitle');
         title.value = task.title;
+        document.getElementById('studyTaskLinks').value = Array.isArray(task.links) ? task.links.join('\n') : '';
+        document.getElementById('studyTaskRemoveScreenshotLabel').hidden = !StudyImages.isValid(task.screenshot);
         const date = new Date(task.scheduledAt);
         if (task.scheduledAt && Number.isFinite(date.getTime())) {
             const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -478,6 +673,7 @@ window.StudyToolsManager = class StudyToolsManager {
         const completedList = document.getElementById('completedStudyTaskList');
         const completedGroup = document.getElementById('completedStudyTasks');
         const completedCount = this.tasks.filter(task => task.completed).length;
+        document.getElementById('toolsCompletedTasks').textContent = String(completedCount);
         container.replaceChildren();
         completedList.replaceChildren();
         completedGroup.hidden = completedCount === 0;
@@ -496,15 +692,20 @@ window.StudyToolsManager = class StudyToolsManager {
             const title = document.createElement('strong');
             title.textContent = task.title;
             details.appendChild(title);
-            if (task.scheduledAt) {
+            const scheduledDate = new Date(task.scheduledAt);
+            if (task.scheduledAt && Number.isFinite(scheduledDate.getTime())) {
                 const date = document.createElement('time');
                 date.dateTime = task.scheduledAt;
                 date.textContent = `${this.text('taskScheduled')}: ${new Intl.DateTimeFormat(
                     this.storage.get('language', 'ar') === 'ar' ? 'ar' : 'en',
                     { dateStyle: 'medium', timeStyle: 'short' }
-                ).format(new Date(task.scheduledAt))}`;
+                ).format(scheduledDate)}`;
                 details.appendChild(date);
             }
+            const attachments = document.createElement('div');
+            attachments.className = 'task-attachments';
+            this.renderTaskAttachments(attachments, task);
+            details.append(attachments);
             const actions = document.createElement('div');
             actions.className = 'focus-actions';
             const controls = [['toggle', task.completed ? 'reopenTask' : 'completeTask'], ['edit', 'editStudyTask'], ['delete', 'deleteTask']];
@@ -682,7 +883,6 @@ window.StudyToolsManager = class StudyToolsManager {
             select.disabled = false;
             document.getElementById('flashcardForm').querySelectorAll('input, textarea, button')
                 .forEach(element => { element.disabled = false; });
-            document.getElementById('reviewFlashcards').disabled = !this.allCards().length;
         }
         this.renderCards();
     }
@@ -691,6 +891,8 @@ window.StudyToolsManager = class StudyToolsManager {
         const container = document.getElementById('flashcardList');
         const deck = this.decks.find(item => item.id === this.selectedDeckId);
         const cards = deck?.cards || [];
+        document.getElementById('reviewFlashcards').disabled = !cards.length;
+        document.getElementById('planFlashcardDeck').disabled = !cards.length;
         document.getElementById('flashcardCount').textContent =
             this.text('flashcardCount', { count: String(cards.length) });
         container.replaceChildren();
@@ -699,7 +901,6 @@ window.StudyToolsManager = class StudyToolsManager {
             empty.className = 'empty-inline';
             empty.textContent = this.text('noFlashcards');
             container.appendChild(empty);
-            document.getElementById('reviewFlashcards').disabled = !this.allCards().length;
             return;
         }
         cards.forEach(card => {
@@ -745,7 +946,6 @@ window.StudyToolsManager = class StudyToolsManager {
             row.append(details, actions);
             container.appendChild(row);
         });
-        document.getElementById('reviewFlashcards').disabled = !this.allCards().length;
     }
 
     async renderFocusLeaderboard(optIn) {
@@ -838,7 +1038,7 @@ window.StudyToolsManager = class StudyToolsManager {
     }
 
     openRandomCard(isScheduled) {
-        const cards = this.allCards();
+        const cards = this.allCards().filter(card => isScheduled || card.deckId === this.selectedDeckId);
         if (!cards.length) return;
         if (!this.isSafeCheckpoint()) {
             window.PortalUI.showFormMessage(
